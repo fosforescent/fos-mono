@@ -87,6 +87,13 @@ Record intended behavior and restrictions here. Keep implementation details in c
 - Market/workflow fulfillment must carry an independent result or receipt. A circular reference back to the requesting task must not count as fulfillment.
 - Resource demands are refinements of the `allocation` capability. Payment, points and calendar handlers should be offered under refined patterns (a negative allocation of an account) so the graph selects them, and should be primitives whose bank is a row.
 - Grant signing and verification should be primitives of that shape: a signing step inside the allocate invocation.
+
+## Relay and signatures
+
+- Relay is the only path between peers, and the fos server is only its default provider. Do not add a server-only path, a side table or an in-memory queue: queued messages are rows in the relaying peer's graph.
+- One signature-row shape and one chain check serve messages, relay hops, approvals, key certificates and grants. Do not add a second signature representation or a use-specific verifier.
+- A relayed ref is accepted only with a chain from its holder; content is accepted by its address. Relay authentication alone never authorizes.
+- Private keys never enter the graph. Signing is a device primitive; checking a chain is a library primitive every peer has.
 - Host and device effects must use the primitive boundary and return outputs committed by evaluation. Do not add a legacy effect adapter.
 
 ## Validation

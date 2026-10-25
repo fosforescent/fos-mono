@@ -122,8 +122,6 @@ are not submissions.
   Without one, the default: one approval by any peer that may change the node
   directly, the owner or a member that may edit there, other than the proposer.
 
-Still to do: relaying a pull request to an offline holder.
-
 ## Requirements, resource banks, queries and the market
 
 **Arguments: requirements and allocations are one kind of row.** An argument
@@ -372,13 +370,50 @@ like any other rows. Combinations of capabilities are never new primitives:
 product = several rows in a node, coproduct = submissions on a mutable ref
 decided by a choice handler, exponential = composition through templates.
 
-## Relay: queues for offline peers
+## Relay: the one path between peers
 
-The durable queue for a device that is offline is a standard-library handler,
-not a server feature: any peer can run it. Its rows are recognised only by the
-row edge's left node; no flags or row kinds.
+Everything one peer sends another goes through the `relay` capability: node
+requests and answers, submissions, approvals and acknowledgements. There is no
+other path between peers. The fos server is the default relay because it is
+highly available, and nothing else about it is special: it must be semantically
+identical to any other peer. Relay is a standard-library handler any peer can
+run, and its rows are recognised only by the row edge's left node; no flags or
+row kinds.
 
-There is no delivery path of its own: member entries travel by node exchange.
+**The queue is in the graph.** A message waiting for its recipient is a row in
+the relaying peer's own graph (its device root), under the recipient's member
+entry, until the recipient acknowledges it with an ack row. There is no side
+table and no in-memory queue. An account store a server hosts is its owner's
+peer, which the server's device relays to like any of the owner's devices;
+nothing writes into it except through relay.
+
+**Every relay.** A message goes through every enabled relay in scope. A copy
+that arrives twice is the same content and is acknowledged once.
+
+**Signatures.** A signature is a row on the node it signs: its left the
+signer's key row, its right the signature over the node's content without its
+signature rows, together with the signature rows before it. One shape serves
+every use: a sender signing its message, each relay that carries a message
+signing the request it received, an approval, a key certified by another key,
+and a grant signed by its issuer. A receiver checks a chain by walking it back
+to a key its scope trusts.
+
+* **Content addressing guarantees content; refs are the gaps.** A ref in a
+  relayed tree (a mutable node another peer holds) counts only with a chain
+  from its holder to the receiver, each hop authorized by the one before it. A
+  ref whose chain does not check stays unloaded, and the failure is visible.
+* **Hop signatures are receipts.** When a message is delivered its chain is
+  verified, and the relays that carried it can later be paid fos points from
+  it.
+* **Relay authentication never authorizes.** Only signatures in the rows do.
+
+**Keys.** Every device signs with its own key, which never enters the graph;
+its public key is a key row. The fos server attests once that a key belongs to
+an account; it never vouches for a message it relays.
+
+**End-to-end encryption.** A message is encrypted to its recipient's keys, so
+a relay carries what it cannot read.
+
 An invited recipient never writes member entries. Other peers never see someone
 else's entry.
 
