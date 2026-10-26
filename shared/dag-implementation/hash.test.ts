@@ -14,9 +14,7 @@ describe('hash tests', () => {
         selectedIndex: 0,
         defaultResolutionStrategy: 'choice',
       },
-      description: {
-        content: 'This is a description'
-      },
+      scalar: { type: 'text', value: 'A text leaf' },
       alias: {
         id: '1234'
       }

@@ -5,7 +5,7 @@ import { addTask, createReplica, headCid, loadReplica, serializeReplica } from '
 import { userView } from '../sync/test-helpers'
 import * as LIBRARY from '../sync/library.generated.json'
 
-const leaf: FosNodeContent = { data: { description: { content: 'leaf' } }, children: [] }
+const leaf: FosNodeContent = { data: { scalar: { type: 'text', value: 'leaf' } }, children: [] }
 
 /** A context's nodes with every cid rewritten to another data version, as an older build stored them. */
 function inVersion(nodes: FosNodesData, version: string): FosNodesData {
@@ -47,7 +47,7 @@ describe('versioned content ids', () => {
   })
 
   it('rejects wrong content and malformed cids', () => {
-    expect(verifyCid(hashContent(leaf), { data: { description: { content: 'other' } }, children: [] })).toBe(false)
+    expect(verifyCid(hashContent(leaf), { data: { scalar: { type: 'text', value: 'other' } }, children: [] })).toBe(false)
     expect(parseCid('not a cid')).toBeNull()
     expect(parseCid(`v${FOS_DATA_VERSION}-xyz`)).toBeNull()
     expect(parseCid(`v0..1-${'0'.repeat(64)}`)).toBeNull()
@@ -58,7 +58,7 @@ describe('versioned content ids', () => {
 
   it('makes edge order and direction part of the identity', () => {
     const a = hashContent(leaf)
-    const b = hashContent({ data: { description: { content: 'other' } }, children: [] })
+    const b = hashContent({ data: { scalar: { type: 'text', value: 'other' } }, children: [] })
     expect(hashContent({ data: {}, children: [[a, b]] })).not.toBe(hashContent({ data: {}, children: [[b, a]] }))
     expect(hashContent({ data: {}, children: [[a, a], [b, b]] })).not.toBe(hashContent({ data: {}, children: [[b, b], [a, a]] }))
   })
