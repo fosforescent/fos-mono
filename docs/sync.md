@@ -56,6 +56,24 @@ sync data model.
 All structures use existing primitives. A row is `[type, rowNode]`: the type
 (the left node, the instruction) is what the row is, and nothing else is.
 
+**Types are pattern rows.** A type is a node of `[field, value]` rows: what a
+value of it carries. A field is a node whose own rows say what it holds (a text
+field holds a string). A row is built from its type's fields: each becomes a row
+of the value, a ref named by its field, so a field has the same identity in
+every row. A field the type leaves open is a hole: a ref with no submission.
+Types never reject a child: a value may hold any other rows besides its fields.
+
+**Fields are rows.** A row's own fields (its title, its done field, a note's
+body) are rows like any other: shown, counted, walked and synced as rows. Where
+an identity must be unique across rows (an outline entry, a published page row,
+an index entry), a field is named under its row. Default filtering of some rows
+may come later, once the semantics are settled.
+
+**Text is a field's value.** A row's title is its title field. A plain row is a
+row of the `string` primitive, and its value is its text. Nodes carry no
+description data. A row is done when its done field holds unit; until then it
+holds void.
+
 A choice is a OneOf node whose resolution strategy is "choice": the thing's
 value is one of the listed versions until a user picks. Because it is ordinary
 graph data it replicates like everything else and any device can resolve it.
@@ -70,7 +88,7 @@ Per child:
 | only one side changed                       | take that side (add, edit or delete)                 |
 | both changed identically                    | take it                                              |
 | both changed, same shape (task/task, node/node) | recurse: data merged field by field, children merged |
-| same data field edited to different values  | leaf (task): **choice** with both versions; container: theirs wins for that field |
+| a row's field changed to different values on both sides | a **choice** of the whole row, with both versions |
 | one deleted, the other edited               | **choice** (one option is "deleted")                 |
 | a choice resolved on one side only          | resolution wins (the other side still holds the base) |
 | the same choice resolved differently twice  | a new choice                                         |
@@ -80,6 +98,13 @@ Edge order must never affect a cid, so the merge is deterministic.
 ## Node sync
 
 The same field changed on both sides is refused and the local value is kept.
+When a node last changed (`updated`) is the later of both changes, never a
+conflict.
+
+**Loading is lazy.** A device loads what a view shows (the node in view, its
+ancestors, the rows it lists, and each such row's own fields) or what an
+execution needs, and nothing else. The request count is not optimized until it
+is a problem.
 A device that worked offline and then signs in for the first time has no
 agreed shapes, so the first round is a **union**. Nodes Fos may not store
 (storage switched off) are never visited.
@@ -126,22 +151,22 @@ are not submissions.
 
 **Arguments: requirements and allocations are one kind of row.** An argument
 row is `[pattern, ref]`: a declaration whose pattern is a capability refined
-with what is demanded. Its polarity says which way the value goes. A pattern
-carrying a `negative` row *asks*: the row is a **requirement**, and its ref is a
-hole until a value satisfying the pattern is bound to it. A pattern without one
-*supplies*: the row is an **allocation**, and its ref holds the value. Nothing
-else exists: there is no requirement record, no separate result ref, no supply
-record. Supplying a requirement is binding its ref the way any ref is bound,
+with what is demanded. A **requirement** is one whose ref has no submission
+yet: a hole until a value satisfying the pattern is bound to it. An
+**allocation** is one whose ref holds its value. Its options are submissions to
+its ref, and choosing is accepting one. Two identical asks are one ask; a user
+who needs them apart aliases the type. Nothing else exists: there is no
+requirement record, no separate result ref, no supply record. Supplying a requirement is binding its ref the way any ref is bound,
 and it is satisfied when the bound value satisfies the pattern. A task must not
 be marked done while unsatisfied requirements remain under it.
 
-Negative allocations are satisfied only by a **grant**. A positive allocation
+A requirement for a resource is satisfied only by a **grant**. An allocation
 holding plain data is not authority and does not fill a requirement for
 authority.
 
 **Values of a pattern.** A refinement (an amount, an option, a row the value
-must contain, a contract pin) constrains the value's content and is not
-carried. A library row type is a row's instruction, never its value's
+must contain, a contract pin) is a row of the pattern: refining changes the
+pattern's structure, and a value satisfies it by having a row that matches each. A library row type is a row's instruction, never its value's
 predicate, and a pattern with no structure of its own (a bare capability)
 selects candidates by their declared type, not by value.
 
@@ -213,12 +238,8 @@ predicate can constrain. Primitive classification must not
 recover meaning from a reverse index of library names, unrelated scopes, or
 library history. These constraints must hold after upgrades, reload, and exchange.
 
-**Store roots and Home are types.** Only a Device root accepts **Home**; nothing
-accepts a store root. So Home lives only directly under a device root.
-
-**Type errors.** A local edit that would put a row where its parent's type does
-not accept it is refused. A received row in such a place makes its parent a
-**type error**. Type errors are derived, never edited.
+**Store roots and Home are types.** A Device root's type has a **Home** row, so
+Home is the row of the device root it lives under.
 
 **Templates.** An execution of a template pins the template version it was made
 from; editing the template later does not change existing executions (upgrading
@@ -226,6 +247,12 @@ one is explicit). Copying a subtree that holds both a template and its
 executions pins the copies to the copied template.
 
 **Peers and capabilities.** A capability no handler backs is never offered.
+
+**A handler holds its primitive.** A handler is a value of its capability that
+holds its primitive as a member, as a node holds a peer: the member's entry
+names where the primitive runs and is where what it may read is granted. A
+primitive's answers are its own submissions, accepted like any peer's. There is
+no separate implementation marker and no host field.
 
 **Peer policies: nothing moves in a direction that is not listed.** A peer never
 adds rows to another peer's context; it can only be queried for them. Every peer
@@ -424,7 +451,17 @@ object**, recognised by the type of the edge's left node. Verifying is an effect
 like any other (no user or key route). **The verifier's key is graph data.** The
 server must re-check an attestation whenever it acts on an object read from a
 graph, so a tampered, unverified or foreign object is refused regardless of the
-client. A self signature alone proves possession of the key, not the account.
+client.
+
+**Identity is a key or a verified username.** A user is either a key they hold
+or a username the fos server recognises, for people who do not want to manage
+keys; the fos route is a convenience, and the local, peer-to-peer route must
+always exist for those who need their own tenancy. The server's attestation is
+a signature row like every other (see Relay, Signatures). Every device makes
+its own key without the user seeing it; the server certifies device keys under
+the username, and a new device is approved by one the user already has, so the
+server cannot add a device on its own. A recovery backup of the keys is
+encrypted so that the server cannot open it.
 
 ## Next steps
 

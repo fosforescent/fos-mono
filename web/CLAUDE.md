@@ -30,7 +30,6 @@ Vanilla-TS task client for the browser and the Tauri desktop/mobile app (`deskto
 - Resource banks and allocations preserve the time bounds the user typed while parsing, editing, copying and rendering; an absent bound stays absent, never now or a duration inferred from the amount. Bank marker syntax may carry the window immediately after the marker, such as `@money ..2026-12-31 Travel 500`. Bounds are data: nothing may present them as enforced, and only a concrete scheduling action may choose event dates.
 - A typed `$ 50` is data, not authority: it fills no resource demand. Only an allocate invocation consuming a grant fills a resource demand.
 - Banks resolve as scoped handlers: several visible banks of a type are a choice, never the first one found. Allocations must resolve resource handlers through enclosing scoped declarations. Private sibling banks must stay unavailable, and multiple eligible handlers must require a choice.
-- A local edit that would make a type error must be refused.
 - Safe-area padding applies only in the native shells; ordinary browsers get none. The phone breakpoint must not override native top padding. Longer content must scroll normally.
 - Child text/capability filters must not mutate data. Named custom types are nominal identities.
 - Node history controls select the latest change confined to that subtree and refuse changes that also affect siblings.
@@ -87,7 +86,7 @@ the source depends on private bindings that cannot follow it. Independent copies
 must close external refs rather than retain hidden live links. UI search can find
 editor selections globally; evaluating those selections must use lexical scope.
 
-Notes are a title line plus a Markdown body row. A note's Markdown resolves `{name}` from the bindings in scope, as any text does; a note executes as its body. Choose rendering and editing from the pinned definition, never from the row's native kind.
+A note is a title field and a body field, both rows of it; its body is its whole Markdown text. A note's Markdown resolves `{name}` from the bindings in scope, as any text does; a note executes as its body. Choose rendering and editing from the pinned definition, never from the row's native kind.
 
 Structured paste must bound depth/count and disable YAML aliases. Missing allocation banks retain unbound values for later resolution.
 
@@ -102,7 +101,7 @@ Library menus and constructor suggestions must use the library instance in the d
 
 Capability signs: neutral = a row of it (data); + = a supply of it; − = a requirement of it (a hole). A capability pattern is AND over its groups and OR within a branch; a row matches when it or a row inside it is one of each group's terms. Typed argument targets validate the constructor capability.
 
-Capability definitions can contain ordinary named `icon` and `description` rows. Generic inversion uses the graph's negative parameter, without an inverse registry.
+A capability is a ref: its title, syntax and icon are rows of the ref it is assigned to. Inverting a supply into a requirement makes the same argument row with its ref left a hole (no submission), without an inverse registry.
 
 Banks and allocations remain ordinary editable rows.
 

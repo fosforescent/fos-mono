@@ -39,7 +39,7 @@ The Node.js/Express API server: authentication, data management, graph operation
 - Another account's node served to a signed-in user is propose-only.
 - Peer credentials are confined to the `/user/data/peer-sync/*` namespace.
 - User objects read from graphs must be re-verified before acting on them.
-- Requirements and allocations are one kind of row (negative = requirement).
+- Requirements and allocations are one kind of row: a requirement's ref is a hole, an allocation's ref holds the value.
 - The evaluation journal is saved before dispatch; uncertainty becomes manual recovery, never a duplicate retry. If the tree changes during an external effect, the attempt remains uncertain and is not automatically repeated.
 - Invited peer credentials cannot initiate account integration effects: their `complete` becomes an evaluation request.
 - A stale writer must not overwrite another instance's commit, and a rejected evaluation claim must not dispatch effects.
