@@ -1,8 +1,12 @@
-# App Store Deployment Guide
+# Historical manual-signing and store setup notes
+
+- For this repository's release workflows and required secret names, use the [release procedure](../docs/mobile-release.md). That is the authoritative checklist.
+- The certificate/provisioning instructions below describe an alternative manual-signing setup, not requirements of the repository's cloud-signing workflow. In particular, use `APPLE_API_ISSUER` for that workflow; the older `APPLE_API_KEY_ISSUER` spelling below belongs to these historical notes.
+- Recheck store-console steps before using these older setup notes; they do not add prerequisites to the current release contract.
 
 ## Overview
 
-This guide covers deploying Fosforescent to iOS App Store and Google Play Store using GitHub Actions CI/CD.
+These notes retain older store setup and manual-signing instructions. Follow the linked release procedure for repository CI/CD.
 
 ## GitHub Secrets Required
 

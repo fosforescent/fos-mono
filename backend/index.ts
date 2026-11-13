@@ -272,7 +272,7 @@ app.get('/auth/device/poll', slowDown({ windowMs: 1 * 60 * 1000, delayAfter: 120
 
 dataRoutes.use(verifyJWTMiddleware)
 
-// Node exchange with devices and peers (docs/sync.md, shared/sync/node-provider.ts): where a device attaches,
+// Node exchange with devices and peers (shared/sync/node-provider.ts): where a device attaches,
 // one node at a time, and where another account's shared node lives.
 dataRoutes.get('/peer-sync/attachment', getPeerAttachment)
 dataRoutes.post('/peer-sync/provide-node', createNodeProvider(prismaAccountStoreDeps))

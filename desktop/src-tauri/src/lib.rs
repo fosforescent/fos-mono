@@ -60,7 +60,7 @@ pub struct DirectoryContents {
 
 
 // ---------------------------------------------------------------------------
-// Project mode: a directory with fos.config.toml (see docs/sync.md). The web
+// Project mode: a directory with fos.config.toml. The web
 // UI reads the config and keeps its state in <dir>/.fos/, the same files the
 // `fos` CLI uses, so both see the same device, session and branches.
 

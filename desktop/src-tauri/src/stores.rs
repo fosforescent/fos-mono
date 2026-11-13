@@ -1,4 +1,4 @@
-//! The `.fos` stores on this machine a store links with (docs/sync.md, "Stores on one machine"): Home's store
+//! The `.fos` stores on this machine a store links with: Home's store
 //! (`~/.fos`) and every project store in an ancestor directory, both ways. Each store is a device root of its own and
 //! a peer of the others, identified by its `device.json`. Shared by the CLI and the GUI (compiled into both crates).
 //!

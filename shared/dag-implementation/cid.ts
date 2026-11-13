@@ -1,8 +1,8 @@
 /**
  * Content ids (cids) carry the data version they were written in: `v<version>-<digest>`, where version is the
  * dotted `FOS_DATA_VERSION` (shared/version.ts), e.g. `v0.0.1-3f9a…`, and the digest is the sha3-256 hex of the
- * node's canonical form (data as key-sorted JSON, edges exactly as written: order and direction are part of a node's
- * identity).
+ * node's rows taken as a set, in one canonical order: a node carries no data, the order rows were written in means
+ * nothing, and a row's direction (left, right) is part of it.
  *
  * Only the current version is read or written. Data in another version is not migrated: loading it fails with
  * `UnsupportedDataVersionError` (reset the data), and a peer pinned to another version is told to update the app
@@ -39,25 +39,11 @@ export class UnsupportedDataVersionError extends Error {
   }
 }
 
-/** Deeply sort object keys so JSON.stringify is order-independent. */
-function normalizeObject(obj: unknown): unknown {
-  if (obj === null || typeof obj !== 'object') return obj
-  if (Array.isArray(obj)) return obj.map(normalizeObject)
-  const source = obj as Record<string, unknown>
-  return Object.keys(source)
-    .sort()
-    .reduce((result: Record<string, unknown>, key: string) => {
-      result[key] = normalizeObject(source[key])
-      return result
-    }, {})
-}
-
-/** The digest of a node's content: data canonicalized, edges hashed as written. */
+/** The digest of a node: its rows as a set (order means nothing; direction does), in one canonical order. */
 function digest(content: FosNodeContent): string {
-  return sha3_256(JSON.stringify({
-    data: JSON.stringify(normalizeObject(content.data)),
-    children: (content.children || []).map(([a, b]) => [a, b])
-  }))
+  const rows = content.children.map(([left, right]) => [left, right] as const)
+    .sort(([a, b], [c, d]) => a < c ? -1 : a > c ? 1 : b < d ? -1 : b > d ? 1 : 0)
+  return sha3_256(JSON.stringify(rows))
 }
 
 /** A versioned cid's version and digest, in any version (null when `cid` is not one). */

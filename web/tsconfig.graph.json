@@ -1,0 +1,4 @@
+{
+  "extends": "./tsconfig.json",
+  "include": ["src/graph-main.ts", "src/graph-workbench.ts", "src/handle-storage.ts"]
+}

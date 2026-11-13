@@ -10,6 +10,9 @@
     "desktop"
   ],
   "scripts": {
+    "graph": "tsx scripts/run-graph.ts",
+    "test:graph-cli": "node --test scripts/graph-cli.test.cjs",
+    "test:peer-ipc": "node --test scripts/peer-ipc.test.cjs",
     "dev": "concurrently \"npm run dev:backend\" \"npm run dev:web\"",
     "dev:web": "cd web && npm run dev",
     "build:web": "cd web && npm run build",

@@ -214,7 +214,7 @@ model UserMCPServerAccessModel {
   @@unique([userId, serverId])
 }
 
-/// Invitation for a device to attach as a peer to one of a user's nodes (docs/sync.md, backend/sync/peerInvites.ts).
+/// Invitation for a device to attach as a peer to one of a user's nodes (backend/sync/peerInvites.ts).
 /// The invitee claims the token, the inviting user approves, and the invitee receives a scoped peer JWT.
 model PeerInviteModel {
   id          Int       @id @default(autoincrement())

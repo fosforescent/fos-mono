@@ -1,839 +1,511 @@
-# Fosforescent Language Design
+# Graph language design
 
-## Overview
+- Current sections define design intent.
+- History records approaches explored, not additional requirements.
+- Core semantics, host/storage protocol proposals, and open encodings have different status. A concrete host schema below does not make its fields or policies language primitives.
 
-Fosforescent is a **dependently-typed, modal, datalog-like language** for distributed collaborative workflows. It combines:
+## Nodes and pairs
 
-- **Dependent Types**: Types that depend on values (e.g., `Task<"description">`)
-- **Patterns as Types**: Types are sets of graph patterns, enabling query-based type checking
-- **Modal Types**: Modalities provided by actors gate permissions and capabilities
-- **Algebraic Effects**: Side effects handled by registered actors
-- **Partial Evaluation**: Expressions that can't be satisfied become service endpoints
-- **HoTT Foundations**: Variable binding uses equality types with reflexivity proofs
+- Node: an immutable set of ordered pairs `(L, R)`, named by an id. Access is a request to an available capability; projections, construction, and submission are interpretations of that one operation. No primitive must enumerate the rows.
+- A stored node's id is its content address (CID). A handler may supply stored rows, implicit/computed rows, native behavior, a graph-defined interpretation, an alternative parser, or a remote service. Its representation is private; its request and evidence contract is observable.
+- Node ids name subjects, patterns, and capabilities in requests. An id alone supplies neither a handler nor permission to use it; the interpreter must have a corresponding capability in scope.
+- Both operands: structured nodes. Empty node: no pairs.
+- Literals, patterns, and computations: graph structure; no node-data payload.
+- Operand order matters. Row enumeration order does not. Identical rows deduplicate.
+- A CID identifies syntax; different syntax may have equivalent meaning.
+- Reusing a function CID shares immutable structure by value. Updating one application's graph creates new CIDs along its edited path; it does not change other references to the function.
+- Projection connections belong to the application graph. Do not keep mutable argument assignments globally against the shared function CID; separate invocation identifiers are not required merely to isolate pure structural evaluation.
+- All graph access crosses one attachment/handle boundary. Primitives and UI peers receive scoped handles, never a separate graph store or registry.
 
-The language runs as a **persistent service** that exposes endpoints for unsatisfied expressions and accepts events to fulfill them.
+## Minimal peer runtime: proposed boundary
 
----
+- Public interaction has two roles: send/receive an expression request, and establish/accept a peer attachment. Answers, continuation calls, disconnection, cancellation, and capability negotiation can themselves be requests once an endpoint is available.
+- The host supplies the first root endpoint and installs the initial native implementations. Attaching to a parent is then a request through an existing endpoint; accept returns a scoped connection/handle and the bindings it grants. A root need not have a graph parent.
+- Attaching a live peer creates a receiving endpoint and its local context. Navigating a handle into a node does not create a new peer. Parent/child topology alone grants no access to sibling or private capabilities.
+- Necessary local machinery: retain/build immutable graph descriptions and endpoint state, associate available native implementations with scoped bindings, and schedule/deliver messages. These are host responsibilities behind the handle, not additional language-level query/eval/store methods.
+- An owner enforcing exclusive acceptance must make checking and updating its grant indivisible relative to competing submissions. A serialized local transition can provide this for one owner; distributed ownership requires its own protocol. No global lock service or consensus mechanism is implied.
+- Persistence, hashing/signature verification, clocks, external I/O, and durable journals are capability implementations supplied where needed. A minimal local peer need not implement every host's capability set; external-effect protocols still require their stated persistence/recovery guarantees.
+- Matching, case selection, quotation, variable resolution, solving, and modality composition belong to supplied interpretations. Specify the initial native interpretation and how it can apply graph-defined handlers; an interface alone does not define those semantics.
+- Sending may acknowledge local acceptance/delivery without reporting a computed answer. No default exactly-once delivery, response deadline, or whole-graph completion guarantee follows from the interface.
+- Attachment contract still to choose: peer versus connection identity, initial trust/grants, multiple parent connections, delegation to sub-peers, and closure/reconnection behavior. Keep transport addresses, graph node ids, and granted capabilities distinct even when represented by related graph references.
 
-## Table of Contents
+### Uniform handler contract: immediate implementation focus
 
-1. [Core Concepts](#1-core-concepts)
-2. [Type System](#2-type-system)
-3. [Modal Types and Permissions](#3-modal-types-and-permissions)
-4. [Expressions and Evaluation](#4-expressions-and-evaluation)
-5. [Partial Evaluation and Holes](#5-partial-evaluation-and-holes)
-6. [Scopes and Binding](#6-scopes-and-binding)
-7. [Actors and Effects](#7-actors-and-effects)
-8. [Service Model](#8-service-model)
-9. [Graph Representation](#9-graph-representation)
-10. [Interfaces](#10-interfaces)
+- Establish one request-delivery interface and adapt every capability implementation to it before expanding evaluator semantics. A common interface must carry the same lifecycle meaning across implementations, not merely wrap several incompatible return conventions.
+- Proposed TypeScript boundary, using a handle to the delivered query in the receiving attachment:
 
----
-
-## 1. Core Concepts
-
-### 1.1 Everything is a Graph Node
-
-All data in Fosforescent is stored as **content-addressed graph nodes**:
-
-```
-Node = {
-  data: NodeData,           // Metadata (description, timestamps, etc.)
-  children: [Edge, ...]     // List of edges to other nodes
-}
-
-Edge = [InstructionCID, TargetCID]   // Instruction-target pairs
-
-CID = SHA3-256(Node)        // Content identifier (hash of content)
-```
-
-This provides:
-- **Immutability**: Nodes never change; mutations create new nodes
-- **Deduplication**: Identical content has identical CID
-- **Integrity**: Content tampering is detectable
-- **Distribution**: Nodes can be shared by CID
-
-### 1.2 Expressions = Instruction + Target
-
-An expression is a pair of nodes:
-
-```
-Expression = (Instruction, Target)
-
-- Instruction: "what to do" / the type/operation
-- Target: "what to do it to" / the data
-```
-
-This is analogous to function application in lambda calculus, but reified as data.
-
-### 1.3 Tasks as Typed Expressions
-
-A task is an expression of type `Task<description>`:
-
-```
-Task<"make lasagna"> = AllOf [
-  Task<"make white sauce">,
-  Task<"make red sauce">,
-  Task<"precook pasta">,
-  Task<"assemble layers">
-]
-```
-
-Tasks are **dependent types** - the type includes the task description as a parameter.
-
----
-
-## 2. Type System
-
-### 2.1 Types as Patterns
-
-A type is defined by a **set of graph patterns**. A value has a type if it matches all patterns in the set.
-
-```
-Type = { Pattern, Pattern, ... }
-
-Pattern = Node structure with wildcards (Unit nodes)
-```
-
-Type checking = Pattern matching = Query execution
-
-This unifies:
-- Type checking (does this value match the pattern?)
-- Querying (find all values matching the pattern)
-- Constraint satisfaction (find values satisfying multiple patterns)
-
-### 2.2 Dependent Types
-
-Types can depend on values:
-
-```
-Task<D: String> = {
-  instruction: AllOf,
-  target: {
-    has_edge: [Name, D]
-  }
+```ts
+interface CapabilityHandler {
+  receive(query: Handle): Promise<void>;
 }
 ```
 
-The type `Task<"make lasagna">` is different from `Task<"wash dishes">` - they are distinct types parameterized by the description string.
-
-### 2.3 Type Constructors
-
-#### Primitive Types
-
-```
-Terminal    - The empty/void type (no values)
-Unit        - The universal type (all values) / wildcard in patterns
-String      - External string data
-Number      - External numeric data
-Boolean     - True | False
-```
-
-#### Compound Types
-
-```
-AllOf<T...>     - Product type / conjunction / "all of these"
-OneOf<T...>     - Sum type / disjunction / "one of these"
-List<T>         - Sequence of T
-```
-
-#### Dependent Types
-
-```
-Task<D: String>           - Task with description D
-Pi<A, B(x)>               - Dependent function: (x: A) -> B(x)
-Sigma<A, B(x)>            - Dependent pair: (x: A, B(x))
-Eq<A, x, y>               - Equality type: x =_A y
-```
-
-### 2.4 Type Universes
-
-Types themselves have types (universes):
-
-```
-Type₀ : Type₁ : Type₂ : ...
-
-Values : Type₀
-Types  : Type₁
-Kinds  : Type₂
-```
-
----
-
-## 3. Modal Types and Permissions
-
-### 3.1 Modalities
-
-A **modality** is a context that gates what operations are available. Modalities form a preorder (reflexive, transitive).
-
-```
-□_m A    - "A is available in modality m"
-◇_m A    - "A is possible in modality m"
-```
-
-### 3.2 Actor-Provided Modalities
-
-Actors **provide modalities** when they register:
-
-```
-ActorRegistration = {
-  actorId: String,
-  capabilities: [EffectType, ...],
-  modalities: [Modality, ...],     // Modalities this actor provides
-  connectionInfo: ConnectionInfo
-}
-```
-
-When an actor is connected, its modalities become available. When disconnected, those modalities are unavailable.
-
-### 3.3 Modality Examples
-
-```
-@backend       - Backend server is connected
-@authenticated - User is authenticated
-@admin         - User has admin role
-@paid          - User has paid subscription
-@offline       - Operating in offline mode
-@local         - Local execution only (no network)
-```
-
-### 3.4 Permission Gating
-
-Operations require certain modalities:
-
-```
-persist : □_@backend (Graph -> IO Unit)
-aiInfer : □_@backend □_@paid (Prompt -> IO Response)
-localCache : □_@local (Graph -> IO Unit)
-```
-
-- `persist` requires the `@backend` modality
-- `aiInfer` requires both `@backend` AND `@paid`
-- `localCache` works with just `@local`
-
-### 3.5 Modality Composition
-
-Modalities can be composed:
-
-```
-@backend ∧ @authenticated    - Both required
-@backend ∨ @local            - Either sufficient
-@admin ⊃ @authenticated      - Admin implies authenticated
-```
-
-### 3.6 Modal Type Rules
-
-```
-Introduction:
-  Γ, m ⊢ e : A
-  ─────────────────
-  Γ ⊢ box_m e : □_m A
-
-Elimination:
-  Γ ⊢ e : □_m A    m available
-  ────────────────────────────
-  Γ ⊢ unbox_m e : A
-```
-
-When a required modality is unavailable, the expression becomes a **hole** waiting for that modality.
-
----
-
-## 4. Expressions and Evaluation
-
-### 4.1 Expression Structure
-
-```typescript
-Expression = {
-  instruction: Node,      // The operation/type
-  target: Node,           // The operand/data
-  route: Path,            // Path from root to this expression
-  scope: Scope            // Lexical scope with bindings
-}
-```
-
-### 4.2 Evaluation Semantics
-
-Evaluation proceeds by **term graph rewriting**:
-
-1. Pattern match the instruction against known rewrite rules
-2. If a rule matches, apply the rewrite to produce a new expression
-3. If no rule matches and the expression is well-typed, it's in normal form
-4. If no rule matches and the expression is ill-typed, create a **hole**
-
-### 4.3 Evaluation Order
-
-Evaluation is **lazy** by default:
-- Expressions are only evaluated when their value is needed
-- This enables infinite structures and demand-driven computation
-
-For tasks, evaluation can be **eager** when explicitly triggered:
-- User clicks "Run" on a task
-- Scheduled trigger fires
-- Dependency resolution requires the value
-
-### 4.4 Effects During Evaluation
-
-When evaluation encounters an effect:
-
-1. Create an **Effect node** describing the side effect
-2. Find an actor that can handle the effect type
-3. Check that required modalities are available
-4. If modalities unavailable, create a hole
-5. If available, send effect to actor and await result
-6. Continue evaluation with result
-
----
-
-## 5. Partial Evaluation and Holes
-
-### 5.1 What is a Hole?
-
-A **hole** is an expression that cannot proceed because:
-- A required value is missing
-- A required type cannot be satisfied
-- A required modality is unavailable
-- An effect has no registered handler
-
-```typescript
-Hole = {
-  expectedType: Type,       // What type can fill this hole
-  requiredModalities: [Modality, ...],  // What modalities are needed
-  path: Path,               // Location in the expression tree
-  endpointId: String,       // Unique ID for the service endpoint
-  continuation: Continuation // What to do when filled
-}
-```
-
-### 5.2 Hole Creation
-
-Holes are created during evaluation:
-
-```
-evaluate(expr) =
-  if wellTyped(expr) and canReduce(expr):
-    evaluate(reduce(expr))
-  elif wellTyped(expr) and inNormalForm(expr):
-    expr  // Done
-  elif missingValue(expr):
-    Hole { expectedType: inferType(expr), ... }
-  elif missingModality(expr, m):
-    Hole { requiredModalities: [m], ... }
-  else:
-    TypeError
-```
-
-### 5.3 Holes Become Endpoints
-
-Each hole becomes a service endpoint:
-
-```
-Hole { endpointId: "abc123", expectedType: Task<String>, ... }
-
-  ↓ generates
-
-POST /api/fulfill/abc123
-  Body: { value: <task data> }
-  Validates: value matches Task<String>
-  Effect: fills hole, continues evaluation
-```
-
-### 5.4 Filling Holes
-
-When a hole is filled:
-
-1. Validate the provided value against `expectedType`
-2. Substitute the value for the hole in the expression
-3. Resume evaluation from that point
-4. This may produce new holes or complete evaluation
-
-```typescript
-fill(hole: Hole, value: Node): Expression {
-  if (!matchesType(value, hole.expectedType)) {
-    throw TypeError
-  }
-  return hole.continuation.apply(value)
-}
-```
-
----
-
-## 6. Scopes and Binding
-
-### 6.1 Lexical Scopes
-
-Scopes are nested contexts that hold bindings:
-
-```
-Scope = {
-  bindings: Map<Symbol, Binding>,
-  parent: Scope | null,
-  modalities: Set<Modality>    // Available modalities in this scope
-}
-```
-
-### 6.2 Bindings via HoTT Equality
-
-Variable binding uses **equality types** from Homotopy Type Theory:
-
-```
-"x = v" in scope S
-
-  ↓ desugars to
-
-Binding {
-  symbol: Symbol("x"),
-  value: v,
-  proof: Refl(v)    // Proof that v = v
-}
-```
-
-The `Refl` constructor is the canonical proof of reflexivity: any value equals itself.
-
-### 6.3 Why HoTT Equality?
-
-Using equality types for binding provides:
-
-1. **Principled semantics**: Binding is a logical statement, not an imperative operation
-2. **Substitution**: If `x = v`, then `x` and `v` are interchangeable (transport)
-3. **Proof relevance**: The equality proof can carry computational content
-4. **Unification**: Pattern matching unifies terms via equality
-
-### 6.4 Scope Resolution
-
-Looking up a variable:
-
-```
-lookup(scope, symbol) =
-  if symbol in scope.bindings:
-    return scope.bindings[symbol]
-  elif scope.parent != null:
-    return lookup(scope.parent, symbol)
-  else:
-    return Hole { expectedType: Any, ... }  // Unbound variable = hole
-```
-
-### 6.5 Scoped Rules (Datalog-style)
-
-Beyond simple bindings, scopes can contain **rules**:
-
-```
-Rule = {
-  head: Pattern,      // What this rule produces
-  body: [Pattern, ...], // What this rule requires
-  action: Expression  // How to produce the head from the body
-}
-```
-
-Rules enable datalog-style inference within a scope.
-
----
-
-## 7. Actors and Effects
-
-### 7.1 What is an Actor?
-
-An **actor** is an external entity that:
-- Registers with the system
-- Advertises capabilities (effect types it can handle)
-- Advertises modalities it provides
-- Processes effect requests and returns results
-
-```typescript
-Actor = {
-  id: String,
-  capabilities: Set<EffectType>,
-  modalities: Set<Modality>,
-  connection: Connection
-}
-```
-
-### 7.2 Effect Types
-
-Effects are **typed descriptions of side effects**:
-
-```typescript
-EffectType =
-  | 'persist'           // Save to storage
-  | 'fetch'             // HTTP request
-  | 'ai:inference'      // AI model call
-  | 'ai:embedding'      // Generate embedding
-  | 'temporal:submit'   // Submit workflow
-  | 'notify'            // Send notification
-  | 'prompt'            // Request user input
-  | 'log'               // Logging
-  | CustomEffectType    // Extensible
-```
-
-### 7.3 Effect Emission
-
-When evaluation needs a side effect:
-
-```typescript
-emit(effect: Effect): Promise<Result> {
-  // Find actor that can handle this effect
-  const actor = findHandler(effect.type)
-
-  // Check modalities
-  for (const m of effect.requiredModalities) {
-    if (!actor.modalities.has(m)) {
-      return Hole { requiredModalities: [m], ... }
-    }
-  }
-
-  // Send to actor and await result
-  return actor.handle(effect)
-}
-```
-
-### 7.4 Actor Registration
-
-Actors register when they connect:
-
-```typescript
-// Backend registering with frontend
-registerActor({
-  id: 'backend-primary',
-  capabilities: ['persist', 'ai:inference', 'ai:embedding', 'temporal:submit'],
-  modalities: ['@backend', '@authenticated', '@paid'],
-  connection: { type: 'websocket', url: 'wss://...' }
-})
-```
-
-### 7.5 Effect Routing
-
-When multiple actors can handle an effect:
-
-```typescript
-findHandler(effectType: EffectType): Actor {
-  const handlers = actors.filter(a => a.capabilities.has(effectType))
-
-  if (handlers.length === 0) {
-    throw NoHandlerError
-  }
-
-  // Priority: local > authenticated > any
-  return handlers.sort(byPriority)[0]
-}
-```
-
----
-
-## 8. Service Model
-
-### 8.1 Program as Service
-
-A Fosforescent program runs as a **persistent service**:
-
-```
-┌─────────────────────────────────────────────────────────────┐
-│                    FOS SERVICE                               │
-│                                                              │
-│  ┌──────────────┐    ┌──────────────┐    ┌──────────────┐  │
-│  │  Expression  │───▶│  Evaluator   │───▶│    Holes     │  │
-│  │    Graph     │    │              │    │  (Endpoints) │  │
-│  └──────────────┘    └──────────────┘    └──────────────┘  │
-│         ▲                   │                   │           │
-│         │                   ▼                   ▼           │
-│         │            ┌──────────────┐    ┌──────────────┐  │
-│         └────────────│   Effects    │    │  REST/WS     │  │
-│                      │   (Actors)   │    │  Endpoints   │  │
-│                      └──────────────┘    └──────────────┘  │
-└─────────────────────────────────────────────────────────────┘
-```
-
-### 8.2 Service Lifecycle
-
-1. **Initialize**: Load expression graph, create scope
-2. **Evaluate**: Reduce expressions until holes or normal form
-3. **Expose**: Generate endpoints for each hole
-4. **Listen**: Accept fulfillment events via REST/WebSocket
-5. **Continue**: Fill holes, resume evaluation
-6. **Repeat**: Steps 3-5 until fully evaluated or terminated
-
-### 8.3 Endpoint Generation
-
-Each hole generates an endpoint:
-
-```typescript
-generateEndpoints(holes: Hole[]): Endpoint[] {
-  return holes.map(hole => ({
-    method: 'POST',
-    path: `/api/fulfill/${hole.endpointId}`,
-    expectedType: hole.expectedType,
-    requiredModalities: hole.requiredModalities,
-    handler: (value) => fill(hole, value)
-  }))
-}
-```
-
-### 8.4 Event Handling
-
-Events fulfill holes or provide actor connections:
-
-```typescript
-// Fulfillment event
-{
-  type: 'fulfill',
-  endpointId: 'abc123',
-  value: { ... },
-  proof?: CID  // Optional type proof
-}
-
-// Actor registration event
-{
-  type: 'actor:register',
-  actor: ActorRegistration
-}
-
-// Actor disconnection event
-{
-  type: 'actor:disconnect',
-  actorId: 'backend-primary'
-}
-```
-
-### 8.5 Backend as Actor
-
-The backend server registers as an actor with the frontend:
-
-```typescript
-// On WebSocket connection
-backend.send({
-  type: 'actor:register',
-  actor: {
-    id: 'backend',
-    capabilities: ['persist', 'ai:inference', 'fetch', 'temporal:submit'],
-    modalities: ['@backend', '@authenticated'],
-    connection: { type: 'local' }  // Already connected
-  }
-})
-```
-
-### 8.6 Frontend Service
-
-The frontend also runs as a service:
-
-```typescript
-// Frontend actors (capabilities)
-const uiActor: Actor = {
-  id: 'ui',
-  capabilities: ['prompt', 'notify', 'render'],
-  modalities: ['@local', '@ui'],
-  connection: { type: 'local' }
-}
-
-// UI events become fulfillment events
-onClick(taskId) {
-  service.fulfill(taskId, { completed: true })
-}
-```
-
----
-
-## 9. Graph Representation
-
-### 9.1 Type Nodes
-
-```
-TYPE node:
-├── [PATTERN, pattern1_cid]     // Defining patterns
-├── [PATTERN, pattern2_cid]
-└── [PARAM, param_type_cid]     // For dependent types
-```
-
-### 9.2 Expression Nodes
-
-```
-EXPRESSION node:
-├── [INSTRUCTION, instruction_cid]
-├── [TARGET, target_cid]
-└── [SCOPE, scope_cid]
-```
-
-### 9.3 Hole Nodes
-
-```
-HOLE node:
-├── [TYPE, expected_type_cid]
-├── [MODALITY, required_modality_cid]  // Multiple allowed
-├── [CONTINUATION, continuation_cid]
-└── data: { endpointId, path, createdAt }
-```
-
-### 9.4 Scope Nodes
-
-```
-SCOPE node:
-├── [BINDING, binding1_cid]
-├── [BINDING, binding2_cid]
-├── [RULE, rule1_cid]
-├── [PARENT, parent_scope_cid]
-├── [MODALITY, available_modality_cid]
-└── data: { scopeId }
-```
-
-### 9.5 Binding Nodes (HoTT Equality)
-
-```
-BINDING node:
-├── [SYMBOL, symbol_cid]
-├── [VALUE, value_cid]
-├── [EQ_TYPE, equality_type_cid]    // x =_A v
-└── [PROOF, refl_cid]               // refl(v)
-```
-
-### 9.6 Modal Nodes
-
-```
-BOX node (□_m A):
-├── [MODALITY, m_cid]
-├── [CONTENT, a_cid]
-└── data: { modalityName }
-
-DIAMOND node (◇_m A):
-├── [MODALITY, m_cid]
-├── [CONTENT, a_cid]
-└── data: { modalityName }
-```
-
-### 9.7 Actor Registration Nodes
-
-```
-ACTOR node:
-├── [CAPABILITY, effect_type1_cid]
-├── [CAPABILITY, effect_type2_cid]
-├── [PROVIDES_MODALITY, modality1_cid]
-├── [PROVIDES_MODALITY, modality2_cid]
-├── [CONNECTION, connection_info_cid]
-└── data: { actorId, priority }
-```
-
-### 9.8 Mutable Scopes (Aliases)
-
-```
-ALIAS node (mutable reference):
-├── [TARGET_PTR, current_value_cid]
-├── [INSTRUCTION_PTR, current_type_cid]
-├── [PREVIOUS, previous_alias_cid]    // Version history
-└── data: { aliasId, version }
-```
-
----
-
-## 10. Interfaces
-
-### 10.1 Primitives
-
-```typescript
-// Type system
-TYPE, PI, SIGMA, EQ, REFL, SYMBOL
-
-// Holes
-HOLE, CONTINUATION
-
-// Modalities
-BOX, DIAMOND, MODALITY
-
-// Scopes
-SCOPE, BINDING, RULE
-
-// Actors
-ACTOR, CAPABILITY, PROVIDES_MODALITY, CONNECTION
-```
-
-### 10.2 REST API
-
-```
-POST   /api/fulfill/:endpointId    - Fill a hole
-GET    /api/holes                  - List all holes
-GET    /api/holes/:id              - Get hole details
-GET    /api/state                  - Get current evaluation state
-POST   /api/actors                 - Register actor
-DELETE /api/actors/:id             - Disconnect actor
-GET    /api/modalities             - List available modalities
-```
-
-### 10.3 WebSocket Events
-
-```typescript
-// Client -> Server
-{ type: 'fulfill', endpointId, value }
-{ type: 'actor:register', actor }
-{ type: 'actor:disconnect', actorId }
-{ type: 'subscribe', path }
-
-// Server -> Client
-{ type: 'state:update', state }
-{ type: 'hole:created', hole }
-{ type: 'hole:filled', endpointId }
-{ type: 'modality:available', modality }
-{ type: 'modality:unavailable', modality }
-{ type: 'evaluation:complete', result }
-```
-
----
-
-## Appendix A: Example - Task Workflow
-
-```
-// Define a task
-let makeBreakfast = Task<"make breakfast"> {
-  AllOf [
-    Task<"make coffee"> { ... },
-    Task<"make toast"> {
-      requires: @kitchen,  // Modal requirement
-      AllOf [
-        Task<"get bread">,
-        Task<"toast bread"> { effect: Toast }
-      ]
-    }
-  ]
-}
-
-// Evaluate
-evaluate(makeBreakfast)
-  // If @kitchen modality unavailable:
-  → Hole {
-      expectedType: Task<"make toast">,
-      requiredModalities: [@kitchen],
-      endpointId: "xyz789"
-    }
-
-// Later, @kitchen becomes available (actor connects)
-registerActor({ modalities: [@kitchen], ... })
-  → Evaluation resumes
-  → Task<"toast bread"> emits Toast effect
-  → Actor handles effect
-  → Task completes
-```
-
-## Appendix B: Example - Modal Permissions
-
-```
-// Define permission-gated operations
-adminDelete : □_@admin (User -> IO Unit)
-userRead : □_@authenticated (UserId -> IO User)
-publicView : (ItemId -> IO Item)  // No modality required
-
-// Usage
-let deleteUser = \u -> unbox_@admin (adminDelete u)
-
-// If @admin not available:
-evaluate(deleteUser someUser)
-  → Hole { requiredModalities: [@admin] }
-
-// With @admin available:
-evaluate(deleteUser someUser)
-  → IO Unit (deletion succeeds)
-```
-
-## Appendix C: Related Work
-
-- **Datalog**: Pattern-based queries, rule-based inference
-- **Dependent Types**: Coq, Agda, Idris - types depending on values
-- **Modal Type Theory**: Pfenning-Davies, spatial/temporal logics
-- **Algebraic Effects**: Eff, Koka, OCaml 5 - typed effect handling
-- **HoTT**: Homotopy Type Theory - equality types, univalence
-- **Actor Model**: Erlang, Akka - distributed message passing
-- **Content Addressing**: IPFS, Git - hash-based data identification
+- Successful resolution acknowledges admission of the delivery, not evaluation, a match, or completion. Processing may continue independently. A delivery error is not a logical refutation of the query; an admitted worker may produce no answer.
+- Arguments, modality bindings, evidence requirements, and continuation references are reached through the query graph as required by its capability protocol. Do not require a universal request-record schema or a separate callback/result object in this interface.
+- Answers, errors, attachment negotiation, and continuation closure are further query deliveries to the corresponding available capabilities. No additional `read`, `evaluate`, `check`, `reply`, or polling method is required at the common boundary. The host still bootstraps its first endpoint/native bindings.
+- Sending resolves an available endpoint and delivers to this interface. A remote adapter serializes authorized references and evidence; the receiving side creates its own local handle. Do not transfer the sender's in-memory attachment context or assume knowledge of a CID grants access.
+- Native evaluators, graph-defined modalities, memory/disk persistence peers, remote adapters, UI handlers, and continuations expose this same boundary. They may use different private storage, transport, and scheduling APIs behind it; those APIs are not alternative entrances for capability callers.
+- Scope is the enclosing graph context of the row: its parent node and, where inherited bindings matter, the enclosing path. Reference that context rather than inventing a separate string/UUID solely to label scope. Stable edit identities and protocol-specific occurrence identities are separate concerns.
+- One conformance suite must exercise every adapter: admission without an answer, delayed and multiple answer submissions, nested calls, explicit error submissions, context/grant preservation, and value/evidence association. A silently running worker must not block unrelated delivery. Reusing a definition must not mix invocation bindings.
+- Validate the boundary first with a minimal local handler and a forwarding adapter, then adapt persistence, native invocation, remote delivery, and UI callers. The richer modality, transport, and ownership protocols remain separate worked examples; do not make their entire theory a prerequisite for exercising delivery.
+
+## Handle editing and commit
+
+- A handle starts at the head of its attachment's ref and moves only along rows that exist. Knowing a CID reaches nothing; a node outside the attachment is reached through a row naming it.
+- A node the attachment made may be held as a draft before it is placed in a row. A draft reads only nodes held locally and cannot be written through.
+- Writes apply to the current head. Rows added through different handles both stay; an ancestor changed through another row is followed by its key. Replacing a node that changed since the handle read it is a stale write.
+- Moving a shared head is a candidate head accepted by the approval capability bound in scope (owner approval locally; BFT as one possible policy); the transition is recorded in the derivation.
+- Current-head draft edits and approved commits are distinct operations: additions may compose while authoring, but an approval for a specific previous head must be rejected as stale if that head changes. Re-approval is a new request, not a silent rebase of the old approval.
+- Intended handle contract: editing operations may use stable, draft-local UUID references for nodes being edited, alongside CIDs for immutable values.
+- UUID references resolve through the handle's draft. Independent applications/edits must not share mutable draft entries merely because they start from the same CID.
+- Commit freezes a draft snapshot, resolves draft references to committed child CIDs, and hashes parents from those resolved rows. Publish the resulting root only after resolution succeeds; unresolved draft references cannot escape into committed rows.
+- UUID-to-CID resolution preserves intended sharing; identical committed content may deduplicate. Existing immutable CID references remain unchanged.
+- UUIDs used as peer/request identities may remain encoded graph data; converting draft references does not erase semantic identity or effect history.
+- Keep draft resolution behind the same attachment/handle boundary.
+
+```mermaid
+flowchart LR
+  D["Handle draft: UUID references + existing CIDs"] --> F["Freeze snapshot; resolve children; hash parents"]
+  F --> C["Committed root: CID references only"]
+```
+
+## Relations and patterns
+
+- Nodes may describe many relations or matches, including infinitely many through finite descriptions.
+- Edges may be computed rather than stored individually.
+- Patterns select matching structure; querying need not enumerate the entire relation.
+- Multiple matches remain representable; a node need not identify one matching instance.
+
+## Evaluation and dependencies
+
+- Submit expressions to scoped capabilities; workers deliver answers by calling continuation capabilities. Submission does not synchronously await a computed return value.
+- A worker may call a success continuation, call an error/refusal continuation, or never respond. Silence is not a failed check or a refutation. A scheduler may retire stale continuations without claiming logical failure.
+- Independent paths can answer at different times; a dependent continuation is invoked when its required inputs have arrived. Containment imposes no node-wide firing barrier.
+- Validation accepts or rejects the supplied candidate under the requested checking capability. Obtaining additional evidence can require further requests; absence of a callback establishes nothing about validity or exhaustiveness.
+- No lookup rule may require proving that a silent handler has no answers before other work can proceed. Routing, scope shadowing, and search policies are supplied by the relevant modality.
+- Fetch missing nodes only when a request needs them; no eager graph synchronization or automatic reachable-subgraph transfer.
+
+```mermaid
+flowchart LR
+  P["Input pair p"] --> X["Result pair x"]
+  Q["Input pair q"] --> Y["Result pair y"]
+  X --> J["Join"]
+  Y --> J
+  J --> Z["Result pair z"]
+```
+
+- Dependency example: the continuation for `x` can run before `y` answers; the continuation constructing `z` needs both. No worker needs to block on the entire containing node.
+
+## Computation with evidence
+
+- The same row is `(constructor, projection)` when viewed as a program and `(type, proof)` when viewed as a proof. Applying its local rules constructs the value and its derivation together; these are equivalent views, not separate evaluators or vocabularies.
+- ∅ (the empty node) is 0, the additive unit; `{(∅, ∅)}` is 1, the unit. No other node is privileged: no row is data, metadata, control, or executable merely by its shape. There is no privileged application marker.
+- A row `(A, p)` proposes a construction of `A` from `p`; the applicable modality validates it. The left supplies a parameter for the modality capability, which determines checking and firing together.
+- A nullary tag construction should need only `(T, 1)`, when T's introduction is available in scope; unit means no further argument. The tag's string/name describes or identifies its constructor, not a string that every witness must reconstruct. Exact ordinary-row introduction/checking rules remain to be demonstrated.
+- Defining a named constructor and applying it are distinct constructions. Editing may introduce constructors through an authorized editing capability; execution uses available constructors rather than inventing them. Local introductions may suffice; signatures or other verification are required only by the accepting capability's policy.
+- Descriptive rows remain ordinary constructions. Do not require every row describing a type to be an argument obligation of using that type; the modality determines that relationship. The earlier universal recursive structural check is not a core axiom.
+- Checking is a request with type/proof references and the applicable modality/context. Aim to validate through their CIDs and evidence; the encoding remains open. A provisional checker may implement an explicit limited rule or attestation, but must not present a placeholder acceptance as established CID-level validity.
+- Evidence may be CID-encoded subgraphs, signatures, or another form accepted by the requesting capability. Identity of syntax, an attestation, and a checked construction are distinct claims.
+- Scopes are reached through graph paths; sharing a constructor CID does not share mutable assignments. A reference/variable modality supplies lookup, binding, and borrowing rules rather than a universal evaluator-side search algorithm.
+- Scope can be recursive. Record uses of enclosing/self-referential rows in the derivation; local checking policy determines admissibility. No blanket cycle rejection or whole-graph termination check is required. Execution budgets do not constitute proof of completion.
+- Retain the applied construction, input, output, modality, bindings, and premise evidence as a graph of witnessed dependencies on the proof side. Independent subrequests do not require a sequential trace stack.
+- Filling a parameter creates a new application graph with the supplied bindings and retained alternatives; never mutate an existing derivation or assignments keyed globally by a shared constructor CID.
+- Multiple results and derivations are valid; retain their correspondence and branch dependencies without ordering rows. Repeated constructor identities alone establish neither completion nor invalidity.
+- Recording both endpoints and the selected derivation permits reversal of witnessed transitions. It does not establish equivalence of the unannotated types. Functionality, totality, and invertibility are additional obligations only where requested.
+
+### Transport: open rule
+
+- `(B, A)` does not mean recursively rewriting A to B inside a proof. Do not implement that substitution as transport.
+- Direction to explore: matching tags identify corresponding structure in the left and right of a row; an applied row may redirect an operation from the right to the corresponding left structure.
+- Specify one concrete input row, applied row, output row, and validating evidence before fixing the transport rule. Tag matching/cancellation to unit is a candidate, not an established rule or authority grant.
+- Relate this operation to abstraction and the equality transport below explicitly; they are not interchangeable by terminology alone.
+
+## Peers, requests, and evidence
+
+- Request view: left declares a construction/query; right supplies its argument and witnessed dependencies. A modality capability interprets both views of the same row.
+- A goal or `solve` request belongs on the left. Solving constructs witnesses on the right, not a success marker in place of evidence.
+- Introducing an accepted peer/capability into scope makes it available as an assumption; discovering a peer CID alone does not grant authority.
+- Distinguish an available handler from its answer: the handler can satisfy requests; each answer must meet the query and the scope's evidence/authority rules.
+- Preserve each value's association with its producer and derivation. Multiple answers are valid; they do not assert equality between their values.
+- Answers may arrive independently. No answer yet is pending, not refutation; some answers do not establish that enumeration is complete.
+- Signed requests bind query, inputs/assumptions, modality, recipient, continuation binding, and requested evidence. Signed answer submissions reference the request and continuation and bind the returned result/evidence.
+- Imported assumptions retain their introducing peer, request, and scope; conclusions retain dependencies on them.
+- A result without its derivation is an attestation, accepted only where the request/context permits it.
+- A signature authenticates a peer's statement that it followed a modality; it does not prove compliance. The accepting scope either trusts that attestation or requires evidence it can check under an accepted interpretation. Supplying a modality parameter to a remote peer does not enforce its behavior.
+- A local continuation owner can enforce its own selection/submission grants and reject unsupported remote answers. It cannot thereby prevent a remote peer from performing unreported external actions. Retain the distinction between locally enforced rules, trusted observations, and checked derivations.
+- Signature chains link predecessors explicitly; chain order must not depend on row enumeration.
+- Concrete row encoding and signature/authority checking rules remain to be specified.
+- UI, filesystem, and remote peers use the same introduction mechanism. A local import may use a host attestation; the accepting scope still controls its authority.
+
+## Attachment host and sub-peers
+
+- Intended topology: the attachment host serves the device root. UI, evaluator, syntax adapters, persistence, and remote-transport peers attach beneath that local root.
+- `home` is a child of the device root, shared through group synchronization among remote peers accessing the graph under the same identity. Sharing `home` does not imply sharing the device root or its local native attachments.
+- Persistence supplies requested nodes through the same scoped peer request/answer mechanism. Possessing a CID does not materialize its content; peer handles obtain missing content on demand and may retain verified local copies.
+- Group synchronization exchanges authorized shared-state updates; fetch their node content on demand, without eager reachable-subgraph synchronization.
+- A host is itself an attached peer. Sub-peers attach beneath it and register capability offers in its scope.
+- Every peer, including the evaluator, owns a handle and attachment context. Navigation handles within one attachment are not separate peers.
+- Shared storage does not merge peer identity, introductions, or message ownership. All storage access crosses handles.
+- The host routes calls; the evaluator is a supplying peer. Neither requires a separate process.
+- Initial local routing policy over a finite registered offer set: zero → unresolved; one → dispatch; several → request selection. This is one host policy, not a requirement to choose before every query; another modality may request answers from several eligible handlers.
+- A recorded delivery keeps its route and accepted submissions. Later policy changes affect unassigned/new requests, not the identity of already dispatched work.
+- Local peers use host attestations. Remote signatures, delegation and disclosure require additional verification.
+
+```mermaid
+flowchart TB
+  G["Saved graph head"] --- H["Attachment host • own handle"]
+  H --- U["UI • own handle"]
+  H --- M["Markdown • own handle"]
+  H --- Y["YAML • own handle"]
+  H --- E["Evaluator • own handle"]
+  U -->|"register offer / introduce edit"| H
+  M -->|"register offers"| H
+  Y -->|"register offers"| H
+  E -->|"register offers"| H
+```
+
+### Persistence peer
+
+- A sub-peer with its own attachment; one per kind of reference (CID store, UUID drafts, remote addresses), all answering the same read request.
+- Local CID-storage profile: a read names a path from an explicitly granted root. The grant permits traversal only under this profile, and each step must be a row of the node above. This differs from the exact-CID disclosure profile for independent peers; a bridge must preserve the grant's policy rather than widen it implicitly.
+- Grants are rows of the persistence peer's graph, under `serves(requester)`: a chain of grant and revoke entries. A requester's own stored heads are granted to it; delivering a message grants the recipient the message.
+- A node a requester wrote may name only nodes it was given; a node it was given may name what it names. Naming a node is not reading it.
+- Revoking stops later reads down from that root; what was served stays served.
+- Retain persistence requests and answers where the journal policy requires them. Reading application content does not edit that content; delivery/receipt evidence may advance the requester's mailbox or journal head. Do not promise an unchanged whole-peer head while recording callbacks there.
+- Requests for missing content use available persistence capabilities and resume dependent work through continuations. Node fetch and structural projection share this mechanism; a storage handler may provide complete finite nodes without imposing enumeration on all handlers.
+
+### Workbench sub-peers
+
+| Sub-peer | Registered capabilities | Other responsibilities |
+| --- | --- | --- |
+| `ui` | `format-text` | Source proposals/approvals, undo/redo, routing-policy choices, result display |
+| `markdown` | `parse-markdown`, `concatenate` | Compile template queries and assemble output text |
+| `yaml` | `parse-yaml`, `lookup` | Construct structural values; answer projections from introduced providers |
+| `evaluator` | `overlay-mappings`, `evaluate-template` | Merge frontmatter/defaults; apply compiled projections; request formatting/concatenation |
+
+- Native implementations receive only the receiving peer's request handle.
+- Each sub-peer has its own attachment, peer identity, native table, ref (`workbench/<name>`) and head. Its application handle navigates into its root's `content` field.
+- Sub-peers exchange nodes only through the persistence peer, by grants: the caller gives the host its call, the host gives the recipient the message, the recipient gives the host and the caller its response.
+- A message is delivered by being added to the recipient's inbox; the recipient reads it there and answers it in a work row of its own graph.
+- Receiving native code is trusted local code, not a sandbox for arbitrary remote implementations. A stored offer alone cannot install native code.
+
+### Local host protocol proposal
+
+All names below are graph vocabulary keys, not payload fields outside the graph. Record schemas are protocol-level proposals, not privileged row shapes; revise them with the continuation/modality contract before fixing an encoding.
+
+| Location / record | Rows or fields |
+| --- | --- |
+| Host scope | `(host-peer, descriptor)`, `(peer identity, descriptor)`, `(capability, offer)`, `(offer, intro)`, `(host-journal, chain)` |
+| Peer descriptor | `peer-endpoint`: `identity`, display `name`, `parent` host identity; host descriptor has empty parent |
+| Peer root | `endpoint`, `content`, `inbox`, `outbox`, `offers`, `work`; scoped modality/persistence/dispatch bindings |
+| Delivered request | `(request, context)` under `work`: the routed context, local expression, and response sub-capabilities |
+| Peer content | Scope identity, native capability bindings, registration introductions, and application content/history |
+| Capability offer | `capability-offer`: `capability`, `provider` peer identity, `handler`, display `name` |
+| Routing policy | `routing-policy`: `capability`, selected `offer`, introducing `actor`; retained `intro` links the previous policy |
+| Policy binding | `(route-for(capability), routing-policy)` in host scope; removing the binding restores automatic single-offer selection |
+| Scoped offer restriction | `(offers-for(capability), offer)` rows; nearest declaration replaces host offers; an empty-node sentinel exposes none |
+| Call identity, where required | `requester`, `scope`, occurrence `identity`; a transport replay names its original delivery, not a fresh effect or another alternative |
+| Host delivery | Request, scope, route, continuation bindings, and witnessed submissions; no single outcome slot or mandatory result-query interface |
+| Routing decision | `request`, `host`, selected `offer`, candidate snapshot, delivered `context` grant, selected policy or `only-eligible-offer` |
+| Pending route | `routing-choice`: call identity, capability, requester, input, eligible offers, missing/choice reason |
+| Messages | Expressions submitted to the destination capability; answers/errors are expressions submitted to their corresponding continuation capabilities |
+| Delivery evidence | Route, submitting provider, request, continuation, answer and its dependencies; private subcalls need only be disclosed when required and permitted |
+
+- A mailbox/journal is a chain of entries in its peer's head, newest first: each `(previous, entry)` and `(message, m)`. A peer writes only its own mailboxes; the same immutable message is retained in sender outbox, receiver inbox, and host journal.
+- The mailbox chain records delivery order for this host protocol. It is not the proof dependency graph and does not make independent computations depend on all earlier messages. Mirroring each message through a central host is a topology choice, not a core peer requirement.
+- Native registration identities are local names (`workbench/ui`, etc.); they are not cryptographic identities or authorization by themselves.
+- The UI's **Peers & routing** panel shows connected peers, capabilities, message counts, and policy selectors. The graph explorer exposes the underlying rows without showing CIDs as user-facing identities.
+
+### Dispatch and persistence
+
+```mermaid
+sequenceDiagram
+  participant U as Requesting peer handle
+  participant H as Host handle
+  participant P as Supplying peer handle
+  U->>H: Submit expression and continuation bindings
+  H->>H: Resolve visible offers + recorded policy
+  H->>H: Persist request, route, both mailbox copies
+  H->>P: Deliver expression in granted context
+  P->>P: Construct local invocation subgraph
+  P->>H: Submit answer/error to continuation capability
+  H->>H: Validate submission grant; journal acceptance
+  H->>U: Deliver continuation expression + evidence
+  Note over U,P: Submission and answer delivery are independent events
+```
+
+- Before dispatch: publish the caller's constructed nodes; resolve the single scope; snapshot offers and routing policy; checkpoint request/message evidence.
+- Delivery: use the recipient's own attachment and native implementation. A per-call grant carries the request scope, introduced providers, and inherited offer restrictions; it selects the exact native handler for this delivery.
+- The grant is an invocation view, not a copy of the caller's whole scope. Native tables and peer identities are never copied between attachments.
+- On answer submission: retain recipient evidence; validate request/attempt/continuation links and the submission policy; record accepted answers in both endpoints and the host journal. Native execution is a local attestation, not a general proof check.
+- Re-delivery of a journaled effect must not silently execute it again. A new request's meaning comes from its expression and capability protocol, not a universal polling-versus-running switch. A dispatched request may receive zero, one, or several answer submissions.
+- Missing/ambiguous routes remain graph requests. Selecting a policy can resolve an unassigned request; it never silently reroutes an already dispatched one. Silence or an uncertain effect does not authorize automatic replay.
+- Host mutations use a serialized write queue; handler execution stays outside it, allowing nested calls without locking the host. Each peer's mailbox writes are serialized the same way.
+- Browser checkpoints persist nodes before moving the saved head; a changed saved head is rejected. This is a local checkpoint mechanism, not a transactional multi-process consensus protocol.
+- Reopening reinstalls known local implementations and restores graph state/messages. It does not replay the journal. Previous workbench source history is retained when first attaching the new UI endpoint.
+- Retained messages are evidence; cleanup and retirement must respect the continuation lifetime policy. Deleting a local reference must not retract another peer's copy or imply external-effect reversal.
+
+## Scoped refusal and disclosure
+
+- A refusal ends that handler's attempt at the request. Other handlers/peers remain available unless the surrounding policy says otherwise.
+- Refusal supplies neither an answer nor a refutation; logical bottom retains its separate proof meaning.
+- Express refusal policies and their reasons as graph rules/outcomes, handled through the same scoped dispatch as other results.
+- Distinguish declining computation from withholding evidence: private premises may support an authorized public result.
+- Disclosure applies to returned evidence and subsequent reads of its dependencies; knowing a CID does not grant access.
+
+### Independent peer boundary and signatures
+
+- Independent graphs own separate interpreter attachments, native handlers, caches, and private keys. A local host's sub-peer bridge is currently trusted shared access, not isolation from other local native code.
+- Disclosure grants a specific recipient access to exact node CIDs. Neither receiving a CID nor reading its parent grants descendant access. A disclosed node necessarily reveals the CIDs in its rows; do not disclose that node if those references are themselves sensitive.
+- Recheck grants for each served read and returned value/evidence. Withholding a node prevents future service; it cannot erase copies already disclosed. Release a separate public attestation when the full derivation is private.
+- A requirement for a signature by public key K is an evidence requirement. A scoped signing capability can construct that evidence; verification establishes what K signed, not permission for every capability. Keep signing authority separate from signature possession.
+- Bind signatures to the protocol, participants, exact expression/answer, modality and continuation bindings, and any session/delivery identities required by that protocol. Approve the statement to sign; do not expose an unrestricted signing oracle. Private keys remain behind their native attachment.
+- Signed peer links use pinned keys and bound expression/continuation messages through the same capability request contract. Disclosure to a remote peer grants exact CIDs; a grant reaches nothing below them.
+- Remote capabilities install through explicit scoped offers. Input roots must first be supplied by the caller. Native handlers remain responsible for validating input-directed accesses; this is not a sandbox for hostile handlers.
+- Returned value/evidence CIDs require explicit disclosure. A finite-node response must verify against its CID before admission; computed projections require evidence accepted by their requesting modality. Do not automatically import the remote proof tree.
+- Suppress transport replay and retain uncertain deliveries without collapsing distinct answer submissions. Specify crash recovery, cross-session retries, and continuation ownership before using remote effects that require those guarantees.
+- Exercise independent handles and signing keys with an opaque relay: lazy reads, withheld descendants, unauthorized requests, undisclosed answers, tampering, replay, continuation closure, and grant withdrawal.
+
+```mermaid
+sequenceDiagram
+  participant A as Graph A / interpreter handle
+  participant P as IPC relay
+  participant B as Graph B / interpreter handle
+  A->>P: Signed expression + input reference + continuation
+  P->>B: Relay unchanged
+  B->>A: Signed read request for input CID
+  A-->>B: Explicitly disclosed rows only
+  B->>B: Verify evidence; interpret through local modality
+  B->>A: Signed submission to continuation (result/evidence refs)
+  A->>B: Optional further query through supplied capability
+```
+
+- Retirement decision: use the new handle foundation. Preserve the old lessons (device/home separation, scoped offers, authenticated node provision, relay acknowledgments); remaining legacy consumers still need replacement before deleting their supporting source files.
+
+## Requests, modalities, and choice
+
+- One exposed operation: submit an expression/query to a capability available to the receiving peer. An unevaluated function on the left can request construction; an answer can come from existing rows, computation, or delegated requests. Query and handle are not separate primitive methods.
+- A pattern request yields references to matching rows and evidence of the match. Node fetch, projection, checking, unification, execution, and editing use the same request mechanism; their interpretation and evidence requirements are supplied by capabilities.
+- On receipt, create an expression in the receiving peer's local invocation subgraph, applying the supplied argument through its available handler for the requested capability. Peer-local global bindings are not authority over every peer's graph.
+- A sub-handler is called as a sub-peer. Instantiate its response capability within the parent's invocation subgraph; answering means submitting an expression to that capability. The caller need not see the subgraph unless evidence disclosure is requested and granted.
+- UI actions also create and evaluate expressions; edits retain their action and approval evidence rather than bypassing the construction mechanism.
+- A peer normally calls the provided continuation directly. There need not be a separate operation to retrieve a completed result. A peer may instead provide a reference/capability for further queries, including independently available parts of a result.
+- What is queried determines whether an operation is performed, an existing occurrence is observed, or further computation is requested. A repeated expression CID alone defines none of those policies. Where a protocol needs occurrence or replay identities, encode them in its graph; do not impose a universal result-polling API or fresh invocation id on pure evaluation.
+- Native, graph-defined, parser-backed, persistence, and remote implementations obey the same request/evidence contract. Supplying a capability does not automatically make its answers trusted or reveal its private implementation.
+
+### Modality composition and quotation
+
+- The left node has a parameter accepting a modality capability. That capability supplies both checking and firing behavior; it is not a privileged marker or a fixed enum of modes.
+- Modalities are constructed from other modalities through ordinary graph applications. A linear modality may request variable/reference interpretation before enforcing a resource-use rule; that interpretation may itself request scoped resolution or persistence.
+- Retain component requests, bindings, and their evidence dependencies. Checking follows the dependencies of the selected rules; it is not automatically reverse execution. Validate an ownership witness without re-performing the acquisition it attests.
+- Trees of modality constructions may share immutable subgraphs. Sharing a modality definition does not implicitly share a particular mutable binding, choice, or resource-use record.
+- Quotation/literal interpretation and variable declaration/reference are candidate modalities. Their relation to CID/persistence interpretation is an open design question, not an identity imposed on them.
+- Syntax versus evaluation remains to be worked out through the modality parameter; do not introduce a dedicated syntax-inspection capability as a settled interface. An expression's shape or mere visibility must not trigger its execution.
+- Candidate example: the same expression with one modality binding answers about its row structure, and with another binding performs its construction. These are applications of supplied modality definitions, not built-in syntax/eval switches. If the binding lives in the surrounding application, the expression's own CID need not change.
+- Example to resolve, using `e = (f, a)`: bind the modality parameter in an application of e. A literal interpretation should establish the row's structure without invoking f; an execution interpretation may apply f to a and return its derivation. These behaviors are requirements for the example, not a completed graph encoding.
+- The same expression interpreted under different modality bindings is a different application/context even when its syntax CID is shared. Evidence must retain the binding used; caching by expression CID alone must not mix those interpretations.
+- For a nested expression, compare passing the parent's modality, resolving a child-local binding, and explicit delegation by the parent modality. Do not silently cross from literal interpretation to execution while inspecting a child. Whether quotation captures bindings or preserves unresolved references remains open.
+- Open: the ordinary-row encoding of the parameter, how it is resolved before interpretation, whether a parent passes or replaces it for child expressions, how nested quotation preserves references, and how checking records the selected interpretation. Work through one actual graph example before fixing those rules.
+- Capabilities, parameters, and descriptions are ordinary rows. Their name/icon/string structure need not be reconstructed as an input to every application; the chosen modality defines its role.
+
+### Continuations and submission ownership
+
+- Different parts of a graph may answer independently. Multiple calls to a continuation supply witnessed alternatives (sum/choice possibilities), not an implicit conjunction or an automatic selection. Downstream consumers select or explicitly combine them.
+- Proposed lifetime mechanism: a producer holds an evidenced submission lease/lock for the continuation and may submit answers while it remains valid. This is a capability protocol to specify, not a new primitive lock opcode.
+- A caller may request closure after the first accepted submission instead of permitting multiple submissions. Acceptance and closure must agree at the continuation owner so concurrent submissions cannot both consume a single-use grant. Record the accepted submission; this is an explicit arrival-based policy, not a first-row rule for unordered sets.
+- Open: ownership/delegation, scheduling or expiry, close/revoke races, error-continuation lifetime, stale cleanup, and distributed enforcement. Closing a continuation prevents later acceptance; it does not undo accepted answers or external effects, or prove all possible answers were enumerated.
+- An error/refusal concerns the responding attempt unless the parent protocol explicitly closes wider work. Other workers' answers remain possible. Silence requires neither a failure callback nor proof of no matches.
+
+### Case selection through submission grants
+
+- A case modality composes matching, selection/ownership, and branch execution through ordinary requests. No primitive case opcode or privileged lock-shaped row is required.
+- A branch offer supplies the branch reference, extracted bindings, and evidence that its pattern matches the scrutinee. Matching establishes eligibility; the selection capability decides which eligible offers may proceed.
+- For a known disjoint constructor such as `Left(a)`, evidence of that constructor can select its branch without executing the `Right` branch or waiting for a non-answer from it. Concrete sum/tag encodings still need the worked definitions specified below.
+- For exclusive effectful execution: validate an offer, accept the selection and consume its single-use grant in one owner transition, then provide the chosen branch with permission to execute. Pure matching/speculation may precede selection; effectful branch bodies require the execution grant.
+- Closing a result continuation after its first answer limits accepted results; it cannot undo effects already performed by competing branches. Selection and result continuations may have different lifetimes: one selected branch can still yield several witnessed answers.
+- Overlapping patterns require an explicit policy: retain alternatives, use a chooser, accept the first valid arrival, or respect a declared priority. Row order supplies no priority; a slow earlier case is not a failed case.
+- Default/ordered cases need evidence of earlier mismatch or an agreed finite-constructor dispatch rule. Silence and cleanup do not establish non-matching or exhaustive coverage.
+- Remote branch selection may be attested or independently checked according to the acceptance policy. A signed claim to hold a grant does not itself demonstrate exclusive ownership; use the owner's accepted transition/evidence required by that protocol.
+
+### Selection and correlation
+
+- Preserve alternatives until a request calls for selection. Multiple matches alone do not request a choice.
+- Selection stored at a reference permits that reference to select independently. Selection stored with shared content is shared by consumers reaching that selection binding; merely sharing an alternatives node does not choose a value.
+- A choice request identifies its occurrence, candidates, and selection requirements; its answer retains selected candidate identity and chooser evidence. Labels and row order are not identities.
+- Human, local, and peer handlers may supply choices. Several eligible handlers remain alternatives until an explicit policy selects or combines them.
+- A set/list is a value; alternative answers are separate witnessed possibilities. Selecting or aggregating them requires an explicit operation. Empty collections need an explicit failure/default policy; unordered sets supply no implicit first element.
+- Explore alternatives through separate branch environments. References to the same selection binding agree within a branch; joining conflicting selections is invalid. Independent selections may combine.
+
+```mermaid
+sequenceDiagram
+  participant A as Requesting peer
+  participant B as Receiving peer / modality
+  participant S as Sub-peer
+  A->>B: Expression + modality binding + continuation
+  B->>B: Record local invocation and dependencies
+  B->>S: Subexpression + scoped response capability
+  S->>B: Submit answer to response capability
+  B->>A: Submit result reference + evidence to continuation
+  Note over A,B: Further answers require a valid submission grant
+```
+
+## First implementation boundary
+
+- Encode expressions, continuation bindings, attempts, assumptions, answers, selections, and refusal as ordinary graph nodes. Fix their checking and scope rules before extending execution; do not create a separate proof AST.
+- Start with one local request path that records delivery before running a worker and accepts later callback submissions. Distinguish delivery acknowledgement from a computed answer; no synchronous result or polling contract is required.
+- Work through a modality-parameter example for literal structure versus execution before choosing its encoding. Then compose a reference modality with a consumer and retain the dependency evidence.
+- Exercise human choice through the same continuation mechanism: submit, accept alternatives, select or decline, resume, inspect evidence, persist, reload.
+- Preserve independent results; express synchronization through explicit dependencies/joins.
+- Route UI reads/actions through graph handles and scoped handlers; derive controls from requested inputs and render answers/refusals without exposing CIDs.
+- Require checks for silent and delayed workers, independent partial answers, shared/reference-local selections, refusal isolation, scope boundaries, evidence association, and reload without replaying committed effects.
+- Before adopting continuation ownership, specify and test multiple submissions, close-on-first acceptance, concurrent close/submission, late answers, and verification of the submission grant. Do not infer those guarantees from a local callback alone.
+- Extend the same request contract to signed peer exchange; retain journal-before-dispatch and explicit recovery for uncertain effects.
+
+### Application envelope proposal
+
+- These are proposed application records, not mandatory fields of every primitive request. An actual protocol must identify which fields and relationships it requires before accepting its messages.
+- Records use proposed nullary tag witnesses `(record-tag, 1)` and single-valued `(field, value)` rows. Vocabulary identities are ordinary graph nodes; their encoding supplies no evaluator opcodes or automatic authority. The tag introduction rule still needs a worked ordinary-row definition.
+- Set fields use nodes of `(member, 1)` rows. Duplicate members collapse; distinct witnesses remain distinct members.
+- Scope and binding identities distinguish contexts; protocols that need request, attempt, or candidate occurrence identities supply them explicitly. A scope identity is not an authority grant, and pure requests need not acquire a universal occurrence identifier.
+
+| Record | Required information |
+| --- | --- |
+| Assumption | Binding identity, scope, statement, introducing peer, source |
+| Request | Expression/query, argument reference, modality binding, scope, assumptions, requester, recipient, continuation bindings, acceptance policy; occurrence identity when the protocol needs one |
+| Attempt | Occurrence identity, request, provider, handler |
+| Answer | Attempt, value, evidence, assumption dependencies |
+| Choice / candidate | Candidate snapshot and selection requirement / candidate identity, value, evidence |
+| Selection | Attempt, candidate, evidence, assumption dependencies |
+| Refusal | Attempt, reason |
+| Branch | Selection records that must agree on shared request occurrences |
+| Introduction | Actor, scope, introduced subject, source action, previous value |
+| Continuation binding | Parent invocation, receiving capability, permitted submitter, acceptance/lifetime policy; proposed ownership evidence |
+
+- Initial boundary: local scoped callback delivery and explicit assumptions; keep continuation-ownership and modality encodings provisional until their examples and rules are fixed. A finite choice snapshot is distinct from an open stream of answers.
+- Inspect against the caller's expected request/scope. Reject mismatched links, undeclared dependencies, malformed records, and selections outside the offered snapshot. Missing required nodes remain pending.
+- Envelope validity is not acceptance: evidence, its actual free assumptions, authority, and policy still require checking. Claimed dependency lists and peer fields are not proofs or signatures.
+
+## Bindings and goals
+
+- Constructor projections express parameters in the same graph. Unmet projections leave the constructor available for composition; an empty proof workspace does not introduce a parameter by itself.
+- Candidate solving request: an ordinary row such as `(solve, ∅)` asks the available solving capability to find a suitable witness. It is not a universal special form. Abstraction via tags/transport and the reference modality remain to be defined together.
+- External parameter describes where an input comes from; rigid argument describes what a solver must treat as given. These are not necessarily separate primitive kinds. The modality determines which bindings can be solved, borrowed, or supplied externally.
+- `intro`: a rigid local assumption/argument. Identity includes its binding scope; display name alone is insufficient.
+- `goal`: an unresolved witness to construct. Solutions may use only assumptions available in its scope.
+- Preserve alternative solutions separately. Uses of the same resolved binding agree within a solution; reference-local choices may be independent, while shared selection bindings must agree.
+- Resolving a goal records evidence and substitution in a new graph version; it does not change a given argument.
+- An unresolved goal is not `Void`; an introduction is not a global proof. These roles are distinct from implication arrows.
+- Empty graph structure is not automatically logical bottom. `bottom -> A` is not an introduction of `A`; use a scoped assumption declaration with provenance.
+- User-originated creation/editing and capability introduction leave an `intro` witness. Internal construction of immutable syntax does not itself assert or authorize that syntax.
+
+## Edits and history
+
+- Keep proposals, approvals, committed before/after states, and their introducing peers in graph evidence.
+- Commit only against the proposal's expected prior state; do not silently rebase a stale approval.
+- Undo/redo select recorded committed states without deleting evidence. Divergent redo successors require a choice.
+- Reversing graph state does not reverse external effects; use explicit compensation and never replay uncertain effects automatically.
+
+```mermaid
+flowchart LR
+  C["Context: x : A, f : A -> B"] --> G["Goal: ?g : B"]
+  G --> W["Witness: f(x)"]
+  W --> S["Solution: ?g := f(x), in this context"]
+```
+
+## Products, sums, and matching: encoding requirements
+
+- Before extending equality/transport, demonstrate products and sums using the ordinary row semantics. Concrete encodings remain open; notation below specifies required behavior, not privileged node tags.
+- Product: `first(pair(a,b)) = a`; `second(pair(a,b)) = b`. A product witness supplies both components; sibling alternative rows do not automatically form a conjunction.
+- Sum: `match(inl(a), f, g) = f(a)`; `match(inr(b), f, g) = g(b)`. Preserve constructor choice and payload, including when both alternatives have the same payload type/value.
+- Branches are alternatives selected by their right-hand patterns. A selected branch joins its own requirements; evaluating one constructed sum value does not require evaluating the other branch body.
+- For a total match, establish constructor coverage separately from running the selected branch. General overlapping patterns retain all applicable results unless an explicit choice policy selects among them.
+- A collection of possible sum values is distinct from one sum value with a known constructor; retain each alternative's witness and correlations.
+- Keys, constructor labels, and `intro` must earn their meaning through the same rules. Do not silently interpret some claim/evidence rows as arbitrary metadata fields.
+- An accepted assumption can satisfy a request for any admissible witness; it does not erase other values, derivations, or requests for a particular computation's result.
+- Curry–Howard connects typed application to derivation; it does not identify a constructor with its resulting claim. Demonstrate that connection in the encoding rather than assume it.
+
+## Equality and transport
+
+- Keep distinct: identical syntax, successful execution, equality evidence, and indistinguishability under permitted observations.
+- Context supplies available operations; the language must still specify observable outcomes. Adding operations may distinguish previously equivalent values.
+- Equality goals retain endpoints, type, and scope. An assumed equality remains conditional on its context.
+- Equality evidence supports reflexivity, reversal, composition, and congruence for permitted constructors.
+- Transport: given `p : Eq_A(a, b)` and `v : T(a)`, construct evidence for `T(b)` under the chosen equality rules.
+- Observational equality permits transport only through families that respect that observation equivalence.
+- Goal substitution instantiates an unknown; transport moves evidence along an established equality. Neither equates arbitrary given arguments.
+- Reversing a history recovers its input; it does not alone justify equality or unrestricted transport.
+- Two implication witnesses give mutual implication. Type equivalence additionally needs round-trip witnesses `g(f(a)) = a` and `f(g(b)) = b`, uniformly for all inputs; finite examples alone do not establish infinite cases.
+- Retained arguments/choices can make witnessed transitions reversible. Erasing that evidence need not preserve an inverse; type equality additionally depends on the chosen equality rules.
+- Preserve the argument/choice witness across both sides of a proposed round trip; state equivalence over those witnessed states, not over an erased result.
+- Concrete equality constructors, observation rules, and supported dependent type formers remain to be selected.
+
+## Lists and maps
+
+- Lists expose elements through positional keys.
+- Position specifies placement, not execution order.
+- List/map translations must preserve positions and dependencies.
+
+## Exponent view
+
+- Read `(L, R)` as `L^R` in this view.
+- Both operands may be arbitrary nodes; `R` need not encode a number.
+- Numeric multiplicity is a specialization.
+- Expansion laws, composition laws, categorical foundation, and choice semantics remain unselected.
+
+## Implementation questions from the documentation audit
+
+- Bootstrap: which host-installed binding interprets the first request, reads its modality parameter, and constructs the first graph-defined handler? Specify a finite example without assuming an already functioning universal checker or privileged tag recognizer.
+- Modality binding: where is the parameter declared and supplied, what constrains acceptable modalities, and how does a nested request inherit or replace it? Demonstrate literal and executing interpretations of the same expression with distinct evidence.
+- Binding lifetime: are values/definitions captured at submission or resolved when a continuation runs? Specify what happens when a scope changes between those events; authority revocation and a captured immutable value need not have the same lifetime.
+- Peer attachment: what exactly does acceptance return, which capabilities are introduced, and how do root bootstrap, invocation sub-peers, disconnection, and multiple connections relate? Distinguish an endpoint from a navigated node handle and a persisted peer description.
+- Answer identity: identical rows deduplicate, but a transport retry, a distinct derivation of the same value, and a second legitimate submission may have different meanings. Define when a protocol records occurrence identity and how acceptance survives reconnect/reload without inventing a universal polling operation.
+- Ownership: who owns the selection/submission grant, how are its check/update serialized, and how do delegation, expiry, cancellation, and late messages interact? A native callback or signature alone does not implement the advertised lock semantics.
+- Matching and evidence: give ordinary-row examples for nullary tags, literal positions, products/sums, and case match/mismatch. Decide what a provisional checker actually checks and which assumptions it trusts; signatures and equal CIDs cannot stand in for every judgment.
+- Representation: distinguish finite CID serialization from references to implicit/computed handlers. Define how such a reference is encoded and reattached; child-CID hashing cannot by itself commit a directly cyclic draft. Recursive scope or a finite description of recursion does not require a cyclic stored object.
+- Grant composition: the local path-grant and remote exact-CID profiles deliberately differ. Specify how an attachment delegates one to another, which authority it can attenuate, and what evidence a bridge must preserve. Neither cached content nor an advertised id upgrades a grant.
+- Transport: establish the tagged left/right correspondence and one operation across it before implementing transport, abstraction through it, or dependent equality. Keep this separate from the already defined message-delivery role of network transport.
+- Small-core acceptance target: attach two local peers; supply a modality; submit an expression; let one worker remain silent while another answers; accept separately witnessed alternatives; select before one branch's effect; inspect its derivation without replay. Keep remote ownership, rich equality, and arbitrary implicit parsers as extensions of explicit contracts.
+
+## Historical approaches
+
+### Typed task graphs
+
+- Model tasks as types; left/right edges as instruction and target.
+- Combine graph edges with node payloads and explicit type primitives.
+- Aim: one representation for data, executable tasks, and their requirements.
+
+### Binding as proof
+
+- Explore pattern matching as production of equality evidence (`Eq`, `refl`).
+- Treat holes as requests fulfilled by bindings; explore dependent and modal types.
+- Aim: connect matching, substitution, capabilities, and proof checking.
+
+### Scoped refs and handlers
+
+- Represent declarations, proposals, accepted values, and pinned library instances through refs.
+- Resolve capabilities through scope; route native effects through handlers.
+- Explore permissions, peer relays, resource grants, and transactional commits.
+- Aim: share work and authority without exposing private dependencies.
+- Earlier scratch notes proposed `provideNode` as the universal peer entry and cut-off refs as replacements for every mask/grant. These are historical proposals, not requirements of the expression/attachment contract; current grant profiles and reference modalities must be specified explicitly.
+
+### Projection-based evaluation
+
+- Treat rows as applications; interpret function rows as `(continuation, projection)`.
+- Project from an input and pass matches to continuations; retain derivation witnesses.
+- Explore handles, parent scopes, virtual rows, and peer requests through the same graph.
+- Earlier whole-node success gates gave way to the current goal of local dependencies and explicit joins.
+
+### Graph-only representation
+
+- Move literals and metadata into nodes made only of pairs.
+- Aim: use one structural representation for data, patterns, functions, and peer interaction.
+- Separate finite descriptions from potentially infinite computed relations.
+
+### Foundations explored
+
+- Inheritance calculus: structural combination and inherited definitions.
+- Lambda calculus and Narya: existing accounts of functions and dependent proof checking.
+- Relations, Scott graph models, and co-Kleisli constructions: application via input dependencies.
+- Spans, pullbacks, and slices: witnesses, compatible joins, and context.
+- Polynomial functors and multinomial expansion: structured exponents and grouping terms.
+- These comparisons informed the design; none was selected as the language's foundation.

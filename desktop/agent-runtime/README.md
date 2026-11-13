@@ -2,6 +2,8 @@
 
 Coding agents on this computer (Claude Code, Codex, Claude Desktop) should appear as *local peers* of the device; their Read / Write / Execute toggles and the node's child and field masks apply like any peer's.
 
+Those controls present scoped attachment/grant policies. They are not separate core query/eval methods; agent adapters must obey the [common request and attachment contract](../../docs/language-design.md#minimal-peer-runtime-proposed-boundary). An accepted agent report is an attestation under that scope's policy, not proof that the agent obeyed an arbitrary supplied modality.
+
 ## Launching on a node
 
 The CLI must use its own login and approval prompts; no model SDK is loaded and no account credentials are copied into Fos. Install the CLI separately, sign in with its normal flow, and make sure it is on the desktop app's PATH.
