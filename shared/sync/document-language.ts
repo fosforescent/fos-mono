@@ -149,6 +149,7 @@ const evaluateTemplate: Primitive = async request => {
   }
   if (pending.length) return { waiting: pending }
   const argument = make(request, entries)
+  await rows(program)
   const application: FosPathElem = [mark(request, program.at), argument]
   // The application is a row beside the call being answered, so evaluation reaches the program through it.
   const beside = (await cd(request, literals.number(request, -1)))[0] as Handle

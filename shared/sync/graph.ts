@@ -204,7 +204,7 @@ export async function value(h: Handle): Promise<bigint | string | undefined> {
     return sign === NUM ? -magnitude : magnitude
   }
   if (found.some(([l, r]) => l === STR && r === U)) {
-    const chars = await Promise.all(found.filter(([l]) => l !== STR).map(async row =>
+    const chars = await Promise.all(found.filter(([l, r]) => !(l === STR && r === U)).map(async row =>
       [Number(await value(into(h, row, 0))), Number(await value(into(h, row, 1)))] as const))
     return chars.sort(([a], [b]) => a - b).map(([, c]) => String.fromCodePoint(c)).join('')
   }

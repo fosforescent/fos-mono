@@ -259,6 +259,7 @@ async function judge(type: Handle, term: Handle, scope: Handle[]): Promise<Check
   if (term.at === type.at) return result
   const [t, p] = [held(type), held(term)]
   if (!t || !p) return { ...result, verdict: 'undetermined', missing: [...t ? [] : [type], ...p ? [] : [term]] }
+  const literalNumber = t.some(([l]) => l === tags.number)
   for (const row of t) {
     const [f, P] = row
     // Nothing checks against ∅.
@@ -272,8 +273,10 @@ async function judge(type: Handle, term: Handle, scope: Handle[]): Promise<Check
     else if (found.missing.length || found.unknown.length || found.obligations.length) {
       result.missing.push(...found.missing); result.pending.push(...found.unknown); result.obligations.push(...found.obligations)
     } else {
-      // The key has no rows: a term row under another left may still check against it.
-      const alternatives = p.filter(([l, v]) => l !== f && v !== E && !isMarked(held(into(term, [l, v], 0)) ?? []))
+      // The key has no rows: a term row under another left may still check against it,
+      // except inside numeric bit-exponent sets where bit positions are exact keys.
+      // ∅ proves nothing, so a row with left ∅ or right ∅ cannot witness any type row.
+      const alternatives = literalNumber ? [] : p.filter(([l, v]) => l !== f && l !== E && v !== E && !isMarked(held(into(term, [l, v], 0)) ?? []))
       if (alternatives.length) result.open.push({ row, alternatives })
       else result.mismatched.push(row)
     }

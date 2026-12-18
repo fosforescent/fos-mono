@@ -35,7 +35,7 @@ export async function inspectGraph(root: Handle, progress?: (count: number) => v
   }
   for (const n of nodes) {
     if (n.label) continue
-    const tag = n.rows.find(([left, right]) => handles[right]!.at === tags.empty && literalLabels.has(handles[left]!.at))
+    const tag = n.rows.find(([left, right]) => handles[right]!.at === tags.unit && literalLabels.has(handles[left]!.at))
     const tagName = tag && literalLabels.get(handles[tag[0]]!.at)
     n.label = tagName ? tagName.replace(/^"|"$/g, '').replace(/^fos\/computation\/1\/(language\/|record\/)?/, '')
       : n.available ? `${n.rows.length} pairs` : 'Unavailable node'

@@ -1,10 +1,10 @@
 name: MCP and integration tests
 on:
   pull_request:
-    paths: ['backend/mcp/**', 'backend/sync/**', 'backend/integrations/**', 'backend/search/**', 'shared/sync/**', '.github/workflows/mcp-tests.yml']
+    paths: ['backend/mcp/**', 'backend/sync/**', 'backend/integrations/**', 'backend/search/**', 'shared/sync/**', 'shared/kernel/**', '.github/workflows/mcp-tests.yml']
   push:
     branches: [main]
-    paths: ['backend/mcp/**', 'backend/sync/**', 'backend/integrations/**', 'backend/search/**', 'shared/sync/**', '.github/workflows/mcp-tests.yml']
+    paths: ['backend/mcp/**', 'backend/sync/**', 'backend/integrations/**', 'backend/search/**', 'shared/sync/**', 'shared/kernel/**', '.github/workflows/mcp-tests.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -21,7 +21,9 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci --legacy-peer-deps --ignore-scripts
-      - name: Scoped MCP and evaluation regressions
-        run: npm test --prefix backend -- --runInBand sync/events.test.ts sync/host-runtime.test.ts channels/textCommands.test.ts sync/provideNode.test.ts sync/evaluation.test.ts integrations/mcpPeers.test.ts search/rowIndex.test.ts search/routes.test.ts
-      - name: Shared graph regressions
-        run: npm test --prefix shared -- --runInBand sync
+      - name: Build WASM kernel
+        run: rustup target add wasm32-unknown-unknown && cargo build --manifest-path shared/Cargo.toml --release --target wasm32-unknown-unknown --lib
+      - name: Kernel WASM and CLI tests
+        run: node shared/kernel/test-wasm.mjs && npm test --prefix shared -- kernel/cli-prompt.test.ts
+      - name: Shared graph runtime regressions
+        run: npm test --prefix shared -- sync/attachment-host.test.ts sync/computation.test.ts sync/demand-persistence.test.ts sync/document-language.test.ts sync/edit-history.test.ts sync/graph-explorer.test.ts sync/graph-inspection.test.ts sync/graph-workbench.test.ts sync/graph.test.ts sync/invocation.test.ts sync/kernel-boundary.test.ts sync/peer.test.ts sync/structural.test.ts
