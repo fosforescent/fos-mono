@@ -1,58 +1,128 @@
+MAKE=make
+
+include ./../.env
+export $(shell sed 's/=.*//' ./../.env)
+
+build-backend:
+	which node
+	node --version
+	cd .. && npm run build:backend
+
+run-dev:
+	cd .. && npm run dev
+
+run:
+	$(MAKE) run-dev
+	
+setup:
+	npm install
+
+.PHONY: build
+build:
+	npm run build
+
+format:
+	npm run lint
+
+format-fix:
+	npm run lint:fix
+
+test:
+	npm run test
+
+	
+check: 
+	make format
+	make test
+	make build
+
+publish: 
+	npm publish --access public
+
+prepare-db:
+	echo "CREATE EXTENSION IF NOT EXISTS vector;" | npx prisma db execute --schema=./prisma/schema.prisma --stdin
+
+# Initialize database with migrations (safe for existing DBs)
+db-init:
+	@echo "Running Prisma migrations..."
+	cd .. && npx prisma migrate deploy --schema=./prisma/schema.prisma
+
+reset:
+	echo "DROP SCHEMA public CASCADE; CREATE SCHEMA public;" | npx prisma db execute --schema=./prisma/schema.prisma --stdin
+	echo "CREATE EXTENSION IF NOT EXISTS vector;" | npx prisma db execute --schema=./prisma/schema.prisma --stdin 
+	npx prisma db push --schema=./prisma/schema.prisma
+	npx prisma generate --schema=./prisma/schema.prisma
+	npx prisma db seed --schema=./prisma/schema.prisma
+
+run-clean-backend:
+	make reset
+	npm run dev:backend
+
+	
+m ?= wip
+push:
+	make check
+	git add .
+	git commit -m "$(m)"
+	git push
+
+dockertest: 
+	docker run fos_img 
+
+
+.PHONY: up down restart logs backend
+
+# Load environment variables from parent .env file
 include ../.env
 export $(shell sed 's/=.*//' ../.env)
 
-init:
-	terraform init
 
-init-reconfigure:
-	terraform init -reconfigure
+# Start backend with proper environment
+all-up:
+	bash -c 'set -a && source ../.env && set +a && docker compose --profile full up'
 
-init-upgrade:
-	terraform init -upgrade
+all-up-build-nocache:
+	bash -c 'set -a && source ../.env && set +a && docker compose --profile full build --no-cache '
+	bash -c 'set -a && source ../.env && set +a && docker compose --profile full up'
 
-test:
-	echo $(TF_VAR_SSH_FINGERPRINT)
+all-up-build:
+	bash -c 'set -a && source ../.env && set +a && docker compose --profile full up --build '
 
-plan:
-	terraform plan
+# Start backend with proper environment
+all-down:
+	bash -c 'set -a && source ../.env && set +a && docker compose --profile full down'
 
-plan-cd:
-	terraform plan -no-color -out=tfplan
 
-refresh:
-	terraform refresh
+# Start backend with proper environment
+backend:
+	bash -c 'set -a && source ../.env && set +a && docker compose --profile backend up'
 
-apply:
-	terraform apply
-	
-# apply-cd:
-# 	terraform apply -auto-approve -input=false -no-color tfplan
+# Start backend in background
+backend-up:
+	bash -c 'set -a && source ../.env && set +a && docker compose --profile backend up --remove-orphans -d'
 
-apply-cd:
-	terraform apply -auto-approve -input=false -no-color 
+# Stop all services
+down:
+	set -a && . ../.env && set +a && docker compose down --remove-orphans
+	docker ps
 
-destroy: 
-	terraform destroy
+# Restart backend
+restart:
+	bash -c 'set -a && source ../.env && set +a && docker compose --profile backend restart'
 
-taint-all:
-	module=$1\
-	for resource in `terraform show -module-depth=1 | grep module.${module} | tr -d ':' | sed -e 's/module.${module}.//'`; do\
-		terraform taint -module ${module} ${resource}\
-	done
+# Show logs
+logs:
+	docker compose logs -f backend
 
-taint:
-	exit 1
-	taint digitalocean_app.fos_app
+# Show all logs
+logs-all:
+	docker compose logs -f
 
-list: 
-	terraform state list
+# Show all logs
+logs-show:
+	docker compose logs
 
-setup-workspaces:
-	terraform workspace new dev
-	terraform workspace new prod
 
-workspace-dev:
-	terraform workspace select dev
+# Clean restart
+clean-restart: down backend
 
-workspace-prod:
-	terraform workspace select prod

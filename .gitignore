@@ -1,7 +1,17 @@
 # See https://help.github.com/articles/ignoring-files/ for more about ignoring files.
+#
+#
+
+*.log
+logs
 .env
 
 dist
+
+infra/terraform-admin-key.json
+infra/terraform-*.tfstate
+infra/terraform-*.tfstate.backup
+
 
 # dependencies
 /node_modules
@@ -27,8 +37,13 @@ yarn-error.log*
 
 tsconfig.tsbuildinfo
 
-.vscode
+# built from shared/sync/embed.ts by `npm run build:core` (desktop/), run by the Tauri hooks and the release workflows
+desktop/src-tauri/js/fos-core.js
 
+#VS Code
+.vscode/*
+!.vscode/launch.json
+!.vscode/tasks.json
 
 
 tfplan
@@ -70,8 +85,9 @@ override.tf.json
 # Ignore CLI configuration files
 .terraformrc
 terraform.rc
-.env
+/.env
 .env*
+infra/terraform/terraform-admin-key.json
 
 
 .kube
@@ -103,8 +119,7 @@ __*
 
 *.iml
 
-# Vscode files
-.vscode
+
 
 # This is where the result of the go build goes
 /output*/
@@ -249,3 +264,11 @@ terraform.rc
 *.mts.timestamp-*
 
 *.terraform.lock.hcl
+android-upload-key.jks
+
+# Local fos state (device identity, sessions, replicas)
+.fos/
+!/.fos/
+/.fos/*
+!/.fos/library.json
+!/.fos/.gitignore

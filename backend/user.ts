@@ -1,7 +1,7 @@
 import { Request, Response } from 'express'
 
 import {prisma} from './prismaClient'
-import { InfoState, SubscriptionInfo, UserProfile } from '@/shared/types'
+import { InfoState, SubscriptionInfo, UserProfile } from '@fosforescent/shared/types'
 
 export const getUserProfile = async (req: Request, res: Response) => {
   console.log('user profile')
@@ -9,7 +9,7 @@ export const getUserProfile = async (req: Request, res: Response) => {
     const claims = (req as any).claims
     const username = claims.username
 
-    const user = await prisma.user.findUnique({
+    const user = await prisma.userModel.findUnique({
       where: { user_name: username }
     })
 
@@ -33,6 +33,8 @@ export const getUserProfile = async (req: Request, res: Response) => {
         connectedAccountEnabled: !!user.stripe_connect_enabled,
         // subscription_session: !!updatedUser.subscription_checkout_session_id,
       },
+      approved: user.approved,
+      role: user.role
     }
     return res.json(result)
 
@@ -63,7 +65,7 @@ export const postUserProfile = async (req: Request, res: Response) => {
 
     if (req.body.user_profile) {
       const userData = parseUserDataFromRequest(req)
-      const updatedUser = await prisma.user.update({
+      const updatedUser = await prisma.userModel.update({
           where: { user_name: username },
           data: {
             user_profile: userData.user_profile.profileInfo,
@@ -88,11 +90,13 @@ export const postUserProfile = async (req: Request, res: Response) => {
           connectedAccountEnabled: !!updatedUser.stripe_connect_enabled,
           // subscription_session: !!updatedUser.subscription_checkout_session_id,
         },
+        approved: updatedUser.approved,
+        role: updatedUser.role
       }
       return res.json(result)
     } else {
 
-      const user = await prisma.user.findUnique({
+      const user = await prisma.userModel.findUnique({
         where: { user_name: username }
       })
 

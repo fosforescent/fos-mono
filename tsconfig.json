@@ -4,7 +4,6 @@
       "jest",
       "node"
     ],
-    "jsx": "react-jsx",
     "target": "esnext",
     "lib": [
       "dom",
@@ -32,24 +31,14 @@
         "./*"
       ]
     },
-    "strictNullChecks": true,
-    "plugins": [{ "name": "typescript-plugin-css-modules" }]
+    "strictNullChecks": true
   },
   "include": [
     "**/*.ts",
-    "**/*.tsx",
-    "../../**/*.ts",
-    "declarations.d.ts",
-    "lib/**/*.d.ts",
-    "lib/dnd/multi-backend.js",
-    "./../../syc/react-trellis/dist/types/index.d.ts", 
-    "./../../syc/react-trellis/dist/types/**/*",
-    "../vite.config.ts", "vite.config.mts", "frontend/tailwind.config.cjs", "frontend/postcss.config.cjs"  ],
+    "**/*.tsx",    
+    "declarations.d.ts"
+  ],
   "exclude": [
-    "node_modules",
-    "src/components/fos-old/**/*",
-    "src/fos/old/**/*",
-    "src/lib/old/**/*",
-    "src/main"
+    "node_modules"
   ]
 }

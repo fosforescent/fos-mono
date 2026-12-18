@@ -17,7 +17,7 @@ if (!STRIPE_TOKEN) {
   throw new Error('STRIPE_TOKEN not set')
 }
 
-const stripe = new Stripe(STRIPE_TOKEN, { apiVersion: '2024-10-28.acacia' })
+const stripe = new Stripe(STRIPE_TOKEN, { apiVersion: '2025-02-24.acacia' })
 
 interface CheckoutSessionCreateRequest {
   success_url: string;
@@ -42,7 +42,7 @@ export const postCreateCheckoutSession = async (req: Request, res: Response) => 
     })
 
     // Optional: Save the session ID to your database
-    const user = await prisma.user.update({
+    const user = await prisma.userModel.update({
       where: { user_name: username },
       data: { subscription_checkout_session_id: session.id }
     })

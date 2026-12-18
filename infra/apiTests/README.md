@@ -1,0 +1,79 @@
+# API Tests
+
+## Setup
+
+### Prerequisites
+Make sure the backend is running:
+```bash
+# From the root directory
+cd backend
+npm run dev
+# OR with Docker
+cd infra
+docker-compose up backend
+```
+
+### Environment Variables
+Create a `.env.test` file with:
+```
+API_BASE_URL=http://localhost:4000
+TEST_USERNAME=testuser_{{timestamp}}
+TEST_PASSWORD=TestPass123
+TEST_EMAIL=test@fosforescent.com
+```
+
+### Postman
+1. Import the `.postman_collection.json` files
+2. Set up environment variables in Postman
+3. Run the collections
+
+### VS Code REST Client
+1. Install the REST Client extension
+2. Open the `.http` files
+3. Click "Send Request" above each request
+
+### Node.js Test Scripts
+```bash
+# From the infra directory
+npm run test:api        # Run auth flow tests
+npm run test:api:auth   # Same as above
+npm run test:api:ws     # Run WebSocket connection tests
+npm run test:api:all    # Run all API tests
+```
+
+### WebSocket Testing Tools
+Install wscat for manual WebSocket testing:
+```bash
+npm install -g wscat
+```
+
+Manual WebSocket testing:
+```bash
+# Test normal WebSocket (replace TOKEN with actual JWT)
+wscat -c "ws://localhost:4000/TOKEN"
+```
+
+## Test Scenarios
+
+### Authentication Flow
+1. Register new user
+2. Confirm email (if enabled)
+3. Login with credentials
+4. Use JWT token for protected endpoints
+5. Test token expiration
+6. Test password reset flow
+
+### WebSocket Connections
+1. Normal WebSocket connection with JWT authentication
+2. Connection error handling (invalid tokens, missing tokens)
+3. Basic message sending and receiving
+4. Connection cleanup and close handling
+
+### Protected Endpoints
+1. Get user data
+2. Update user profile
+
+## Test Data
+Tests should use dynamic usernames with timestamps to avoid conflicts:
+- Username: `testuser_{{timestamp}}`
+- Password: `TestPass123` (must meet requirements: 8+ chars, uppercase, number)

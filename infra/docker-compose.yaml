@@ -1,0 +1,63 @@
+services:
+  # Consolidated PostgreSQL database with pgvector extension
+  postgres:
+    image: pgvector/pgvector:pg18
+    container_name: fos-postgres
+    env_file:
+      - ../.env
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-fosdev}
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+    ports:
+      - "5433:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./prisma/init_databases.sql:/docker-entrypoint-initdb.d/init_databases.sql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres}"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    profiles:
+      - db-only
+      - backend
+      - full
+
+  # Fosforescent backend (using Dockerfile)
+  backend:
+    build:
+      context: ../
+      dockerfile: backend/Dockerfile
+    container_name: fos-backend
+    env_file:
+      - ../.env
+    environment:
+      - DATABASE_URL=postgres://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres:5432/${POSTGRES_DB:-fosdev}?connection_limit=5
+      - JWT_SECRET=myjwtsecret
+      - PORT=80
+      - STRIPE_TOKEN=${STRIPE_TOKEN}
+      - STRIPE_SUBSCRIPTION_PRICE_ID=${STRIPE_SUBSCRIPTION_PRICE_ID}
+      - STRIPE_TOPUP_PRICE_ID=${STRIPE_TOPUP_PRICE_ID}
+      - STRIPE_WEBHOOK_SECRET=${STRIPE_WEBHOOK_SECRET}
+      - POSTMARK_API_TOKEN=${POSTMARK_API_TOKEN}
+      - EMAIL_WEBHOOK_PASSWORD=${EMAIL_WEBHOOK_PASSWORD}
+      - OPENAI_API_KEY=${OPENAI_API_KEY}
+      - NODE_ENV=${NODE_ENV:-production}
+    ports:
+      - "${BACKEND_PORT:-4000}:80"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+    profiles:
+      - backend
+      - full
+
+volumes:
+  postgres_data:
+
+# Networks (optional, for custom networking)
+networks:
+  default:
+    name: fos-network

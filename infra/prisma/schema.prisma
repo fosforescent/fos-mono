@@ -1,0 +1,382 @@
+datasource db {
+  provider   = "postgresql"
+  url        = env("DATABASE_URL")
+  extensions = [vector] // pgvector, for RowEmbeddingModel.embedding; created by `prisma db push` if missing
+}
+
+generator client {
+  provider        = "prisma-client-js"
+  previewFeatures = ["postgresqlExtensions"]
+  binaryTargets = ["native", "debian-openssl-3.0.x"]
+}
+
+model UserModel {
+  id                               Int     @id @default(autoincrement())
+  user_name                        String  @unique
+  password                         String
+  // openapi_token                     String?  @default("")
+  // api_calls_available               Int     @default(0)
+  // api_calls_used                     Int     @default(0)
+  // api_calls_total                   Int     @default(0)
+  api_calls_available              Int     @default(0)
+  api_calls_used                   Int     @default(0)
+  api_calls_total                  Int     @default(0)
+  user_profile                     Json    @default("{}")
+  // data                              Json     @default("{}")
+  portal_session_id                String?
+  // connect_session_id            String?
+  // topup_checkout_session_id         String
+  subscription_checkout_session_id String? @unique
+  stripe_connected_account_id      String? @unique
+  stripe_connect_enabled           Boolean @default(false)
+  stripe_connect_linked            Boolean @default(false)
+  stripe_account_enabled           Boolean @default(false)
+  stripe_payouts_enabled           Boolean @default(false)
+  stripe_account_status            String? @default("pending")
+  
+  // NEW: Service provider capabilities
+  is_service_provider              Boolean @default(true)  // Default existing users to providers
+  service_provider_verified        Boolean @default(false)
+
+  stripe_customer_id            String?                      @unique
+  subscription_status           String                       @default("")
+  email_confirmation_token      String?                      @unique
+  email_confirmation_expiration DateTime?
+  /// Where the account is reached: at least one is set at registration and confirmed with a code (auth/confirmation.ts).
+  email                         String?                      @unique
+  phone                         String?                      @unique
+  /// A pending confirmation: the channel the code went to, its keyed hash and expiry. Cleared when the account is approved.
+  confirmation_channel          String?
+  confirmation_code_hash        String?
+  confirmation_expiration       DateTime?
+  password_reset_token          String?                      @unique
+  password_reset_expiration     DateTime?
+  approved                      Boolean                      @default(false)
+  accepted_terms                DateTime
+  cookies                       Json                         @default("{}")
+  data                          Json                         @default("{}")
+  role                          String                       @default("user") // user, admin, superadmin
+  payment_status                String?                      // Payment status for Stripe integration
+  last_payment_error            String?                      // Last payment error message
+  has_bank_account              Boolean?                     @default(false) // Whether user has connected bank account
+  last_bank_account_added       DateTime?                    // When last bank account was added
+  // profile                       Json                    @default("{}")
+  fosNode                       FosNodeModel                 @relation("UserFosNode", fields: [fosNodeId], references: [cid])
+  rowEmbeddings                 RowEmbeddingModel[]
+  fosNodeId                     String                       @unique
+  // platform_fees          PlatformFee[]
+  AuthEvent                     UserEventModel[]
+  ClientError                   ClientErrorModel[]
+  createdAt                     DateTime                     @default(now())
+  updatedAt                     DateTime                     @default(now())
+  FosNodeUserAccessLink         FosNodeUserAccessLinkModel[]
+  UserMCPServerAccess           UserMCPServerAccessModel[]
+  IntegrationConnections        IntegrationConnectionModel[]
+  TokenBalance                  UserTokenBalanceModel?
+  TokenTransactions             TokenTransactionModel[]
+  TokenPurchases                TokenPurchaseModel[]
+  StripePayouts                 StripePayoutModel[]
+  PlatformFees                  PlatformFee[]
+  OwnedMCPServers               MCPServerModel[]               @relation("MCPServerOwner")
+  ProvidedServices              MCPToolModel[]                 @relation("ServiceProvider")
+  VoiceUsage                    VoiceUsageModel[]
+  PeerInvites                   PeerInviteModel[]
+}
+
+model InboundEmailModel {
+  id         Int      @id @default(autoincrement())
+  from       String
+  to         String
+  subject    String?
+  textBody   String?
+  htmlBody   String?
+  receivedAt DateTime @default(now())
+}
+
+model OutboundEmailModel {
+  id                      Int                            @id @default(autoincrement())
+  from                    String
+  to                      String
+  templateAlias           String
+  templateModel           Json
+  OutboundDeliveryAttempt OutboundDeliveryAttemptModel[]
+}
+
+model OutboundDeliveryAttemptModel {
+  id        Int                @id @default(autoincrement())
+  emailId   Int
+  timestamp DateTime           @default(now())
+  status    String
+  reason    String?
+  email     OutboundEmailModel @relation(fields: [emailId], references: [id])
+}
+
+model UserEventModel {
+  id        Int       @id @default(autoincrement())
+  userId    Int
+  eventType String
+  timestamp DateTime  @default(now())
+  ipAddress String
+  userAgent String
+  location  String
+  status    Boolean
+  reason    String?
+  user      UserModel @relation(fields: [userId], references: [id])
+}
+
+model ClientErrorModel {
+  id        Int        @id @default(autoincrement())
+  userId    Int?
+  timestamp DateTime   @default(now())
+  error     Json
+  user      UserModel? @relation(fields: [userId], references: [id])
+}
+
+model FosNodeUserAccessLinkModel {
+  id            Int          @id @default(autoincrement())
+  fosNodeId     String
+  userId        Int
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @default(now())
+  fosTargetNode FosNodeModel @relation(fields: [fosNodeId], references: [cid])
+  fosGroup      UserModel    @relation(fields: [userId], references: [id])
+}
+
+model FosNodeModel {
+  cid                   String                       @unique
+  data                  Json                         @default("{}")
+  createdAt             DateTime                     @default(now())
+  updatedAt             DateTime                     @default(now())
+  public                Boolean                      @default(false)
+  FosNodeUserAccessLink FosNodeUserAccessLinkModel[]
+  User                  UserModel?                   @relation("UserFosNode")
+}
+
+model MCPServerModel {
+  id               Int                            @id @default(autoincrement())
+  userId           Int?                           // Creator/owner of the server
+  name             String                         @unique
+  description      String?
+  endpoint         String
+  status           String                         @default("disconnected") // connected, disconnected, error
+  capabilities     Json                           @default("[]")
+  credentials      Json                           @default("{}")
+  public           Boolean                        @default(false)
+  lastPing         DateTime?
+  createdAt        DateTime                       @default(now())
+  updatedAt        DateTime                       @updatedAt
+  
+  // Relations
+  owner            UserModel?                     @relation("MCPServerOwner", fields: [userId], references: [id], onDelete: SetNull)
+  UserAccess       UserMCPServerAccessModel[]
+  Tools            MCPToolModel[]
+}
+
+model MCPToolModel {
+  id               Int                            @id @default(autoincrement())
+  serverId         Int
+  name             String
+  description      String?
+  inputSchema      Json                           @default("{}")
+  outputSchema     Json                           @default("{}")
+  createdAt        DateTime                       @default(now())
+  updatedAt        DateTime                       @updatedAt
+  
+  // NEW: Support for human services
+  serviceType      String                         @default("ai_tool") // "ai_tool" | "human_service"
+  providerId       Int?                           // User ID for human service providers
+  pricing          Json?                          @default("{}")  // Service pricing information
+  timeline         Json?                          @default("{}")  // Service timeline estimates
+  isActive         Boolean                        @default(true)  // Whether service is available
+  
+  // Relations
+  server           MCPServerModel                 @relation(fields: [serverId], references: [id], onDelete: Cascade)
+  provider         UserModel?                     @relation("ServiceProvider", fields: [providerId], references: [id], onDelete: SetNull)
+  
+  @@unique([serverId, name])
+  @@index([serviceType, isActive])
+  @@index([providerId, isActive])
+}
+
+model UserMCPServerAccessModel {
+  id           Int            @id @default(autoincrement())
+  userId       Int
+  serverId     Int
+  role         String         @default("user") // user, admin, owner
+  credentials  Json           @default("{}")
+  createdAt    DateTime       @default(now())
+  updatedAt    DateTime       @updatedAt
+  
+  // Relations
+  user         UserModel      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  server       MCPServerModel @relation(fields: [serverId], references: [id], onDelete: Cascade)
+  
+  @@unique([userId, serverId])
+}
+
+/// Invitation for a device to attach as a peer to one of a user's nodes (backend/sync/peerInvites.ts).
+/// The invitee claims the token, the inviting user approves, and the invitee receives a scoped peer JWT.
+model PeerInviteModel {
+  id          Int       @id @default(autoincrement())
+  userId      Int
+  tokenHash   String    @unique // sha256 of the invite token (the token itself is never stored)
+  requestId   String?   @unique // random id the invitee polls with after claiming
+  scope       Json      @default("[]") // partition alias ids from the root; [] = whole account
+  scopeNames  Json      @default("[]")
+  status      String    @default("open") // open | pending | approved | denied | expired | delivered
+  peerId      String?
+  peerName    String?
+  grantedJwt  String?   // held until the invitee collects it, then cleared
+  expiresAt   DateTime
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  user        UserModel @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+// Semantic search index over rows (backend/search/rowIndex.ts): one embedding per (user, row alias id).
+// `embedding` is a pgvector column; it is written and queried with raw SQL.
+model RowEmbeddingModel {
+  id        Int                           @id @default(autoincrement())
+  userId    Int
+  owner     String                        // username, shown to other accounts for market rows
+  aliasId   String
+  kind      String
+  title     String
+  path      Json                          @default("[]")
+  market    Boolean                       @default(false)
+  textHash  String
+  embedding Unsupported("vector(768)")?
+  updatedAt DateTime                      @default(now())
+  user      UserModel                     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  @@unique([userId, aliasId])
+  @@index([market])
+}
+
+model UserTokenBalanceModel {
+  id                Int      @id @default(autoincrement())
+  userId            Int      @unique
+  availableTokens   Int      @default(0)     // Current available tokens
+  totalPurchased    Int      @default(0)     // Total tokens ever purchased
+  totalUsed         Int      @default(0)     // Total tokens ever used
+  subscriptionTokens Int     @default(0)     // Tokens from current subscription period
+  purchasedTokens   Int      @default(0)     // Tokens from one-time purchases/top-ups
+  lastResetAt       DateTime?                // Last subscription token reset
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+  
+  // Relations
+  user              UserModel @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  @@index([userId])
+}
+
+model TokenTransactionModel {
+  id                Int      @id @default(autoincrement())
+  transactionId     String   @unique         // Unique identifier for this transaction
+  userId            Int                      // User whose tokens were affected
+  toolUseId         String?                  // Associated tool use (for tool charges)
+  tokenPurchaseId   Int?                     // Associated token purchase (for credits)
+  type              String                   // debit, credit, subscription_grant, purchase
+  amount            Int                      // Number of tokens (positive for credits, negative for debits)
+  description       String                   // Human-readable description
+  balanceBefore     Int                      // Token balance before transaction
+  balanceAfter      Int                      // Token balance after transaction
+  metadata          Json     @default("{}")  // Additional transaction metadata
+  stripePaymentIntentId String?              // Associated Stripe payment
+  createdAt         DateTime @default(now())
+  
+  // Relations
+  user              UserModel      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenPurchase     TokenPurchaseModel? @relation(fields: [tokenPurchaseId], references: [id], onDelete: SetNull)
+  
+  @@index([userId, createdAt])
+  @@index([toolUseId])
+  @@index([transactionId])
+  @@index([type, createdAt])
+}
+
+model TokenPurchaseModel {
+  id                     Int      @id @default(autoincrement())
+  purchaseId             String   @unique         // Unique identifier for this purchase
+  userId                 Int                      // User who purchased tokens
+  tokenAmount            Int                      // Number of tokens purchased
+  priceInCents           Int                      // Price paid in cents (USD)
+  pricePerTokenCents     Decimal  @db.Decimal(10,4) // Price per token in cents
+  status                 String   @default("pending") // pending, completed, failed, refunded
+  stripePaymentIntentId  String?  @unique          // Stripe payment intent ID
+  stripeCheckoutSessionId String? @unique          // Stripe checkout session ID (if applicable)
+  metadata               Json     @default("{}")   // Additional purchase metadata
+  processedAt            DateTime?                 // When tokens were actually credited
+  createdAt              DateTime @default(now())
+  updatedAt              DateTime @updatedAt
+  
+  // Relations
+  user                   UserModel @relation(fields: [userId], references: [id], onDelete: Cascade)
+  transactions           TokenTransactionModel[]
+  
+  @@index([userId, createdAt])
+  @@index([status])
+  @@index([stripePaymentIntentId])
+}
+
+model StripePayoutModel {
+  id              Int      @id @default(autoincrement())
+  payout_id       String   @unique
+  amount          Int
+  currency        String
+  status          String
+  failure_reason  String?
+  arrival_date    DateTime?
+  created_at      DateTime @default(now())
+  updated_at      DateTime @updatedAt
+  user            UserModel @relation(fields: [user_id], references: [id])
+  user_id         Int
+}
+
+model PlatformFee {
+  id                  String   @id @default(uuid())
+  amount              Int
+  payment_intent_id   String   @unique
+  connected_account_id String
+  status              String   // 'collected', 'failed', 'pending'
+  created_at          DateTime @default(now())
+  user                UserModel     @relation(fields: [connected_account_id], references: [stripe_connected_account_id])
+}
+
+/// Voice-note usage metering: the provider cost of one transcription (USD, with the token count and audio size), kept
+/// apart from the fos-points ledger (TokenTransactionModel) because it is a usage record, not a balance movement.
+/// `backend/voice/voiceNotes.ts` sums it against the free budget.
+model VoiceUsageModel {
+  id        Int      @id @default(autoincrement())
+  userId    Int
+  usd       Float
+  tokens    Int
+  seconds   Float
+  bytes     Int
+  clusters  Int
+  createdAt DateTime @default(now())
+  user      UserModel @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+}
+
+/// An integration peer connection: OAuth tokens (encrypted, `secret`), or a linked phone number (`accountName`,
+/// `metadata.verified`). One per provider per user. See backend/integrations/.
+model IntegrationConnectionModel {
+  id          Int       @id @default(autoincrement())
+  userId      Int
+  provider    String                       // github, google, discord, phone, …
+  kind        String                       // oauth | channel
+  accountName String?                      // login / email / phone number shown on the peer row
+  secret      String                       // encrypted JSON (tokens); "{}" encrypted for a phone
+  scopes      String    @default("")
+  expiresAt   DateTime?
+  metadata    Json      @default("{}")
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @default(now()) @updatedAt
+
+  user        UserModel @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, provider])
+  @@index([provider, accountName])
+}

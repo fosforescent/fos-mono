@@ -1,5 +1,5 @@
 import { Request, Response } from 'express'
-import { InboundEmail, OutboundEmail } from '@prisma/client'
+import { InboundEmailModel, OutboundEmailModel } from '@prisma/client'
 import { randomBytes } from 'crypto'
 
 import { Client as PostmarkClient } from 'postmark'
@@ -21,6 +21,8 @@ if (!POSTMARK_API_TOKEN) {
 }
 
 const postmarkClient = new PostmarkClient(POSTMARK_API_TOKEN)
+/** Where emailed links point: the web app (Cloudflare Pages in production). */
+const WEB_URL = (process.env.WEB_URL ?? process.env.FRONTEND_URL ?? 'https://fosforescent.com').replace(/\/$/, '')
 
 
 export const generateLinkToken = () => {
@@ -30,7 +32,7 @@ export const generateLinkToken = () => {
   }
 }
 
-export const deliverEmail = async (outboundEmail: OutboundEmail) => {
+export const deliverEmail = async (outboundEmail: OutboundEmailModel) => {
   await postmarkClient.sendEmailWithTemplate({
     From: outboundEmail.from,
     To: outboundEmail.to,
@@ -39,7 +41,7 @@ export const deliverEmail = async (outboundEmail: OutboundEmail) => {
   }, async (error, result) => {
     if (error) {
       console.error('Failed to send email:', error)
-      await prisma.outboundDeliveryAttempt.create({
+      await prisma.outboundDeliveryAttemptModel.create({
         data: {
           emailId: outboundEmail.id,
           status: 'fail',
@@ -49,7 +51,7 @@ export const deliverEmail = async (outboundEmail: OutboundEmail) => {
       })
     } else {
       console.log('Email sent:', result)
-      await prisma.outboundDeliveryAttempt.create({
+      await prisma.outboundDeliveryAttemptModel.create({
         data: {
           emailId: outboundEmail.id,
           status: 'success'
@@ -59,7 +61,7 @@ export const deliverEmail = async (outboundEmail: OutboundEmail) => {
   })
 }
 
-export const deliverInboundEmail = async (inboundEmail: InboundEmail) => {
+export const deliverInboundEmail = async (inboundEmail: InboundEmailModel) => {
   // Send to support email
   await postmarkClient.sendEmail({
     From: inboundEmail.from,
@@ -73,11 +75,47 @@ export const deliverInboundEmail = async (inboundEmail: InboundEmail) => {
   })
 }
 
+/**
+ * The account confirmation code, as a plain email (no Postmark template to keep in step): the six digits to type into
+ * the app, and the link that confirms in one click. Recorded as an outbound email like the templated ones.
+ */
+export const sendConfirmationCodeEmail = async (email: string, code: string, actionUrl: string) => {
+  const outboundEmail = await prisma.outboundEmailModel.create({
+    data: { from: 'auth@fosforescent.com', to: email, templateAlias: 'confirmation-code', templateModel: { action_url: actionUrl, product_name: 'Fosforescent', name: email } }
+  })
+  const text = `Your Fosforescent confirmation code is ${code}\n\nEnter it in the app, or open this link to confirm in one step:\n${actionUrl}\n\nThe code expires in 15 minutes. If you did not create a Fosforescent account, ignore this message.`
+  const html = `<p>Your Fosforescent confirmation code is</p><p style="font-size:28px;font-weight:700;letter-spacing:4px;font-family:ui-monospace,monospace">${code}</p><p>Enter it in the app, or <a href="${actionUrl}">confirm in one step</a>.</p><p style="color:#667">The code expires in 15 minutes. If you did not create a Fosforescent account, ignore this message.</p>`
+  try {
+    await postmarkClient.sendEmail({ From: 'auth@fosforescent.com', To: email, Subject: `${code} is your Fosforescent confirmation code`, TextBody: text, HtmlBody: html, MessageStream: 'outbound' })
+    await prisma.outboundDeliveryAttemptModel.create({ data: { emailId: outboundEmail.id, status: 'success' } })
+  } catch (error) {
+    await prisma.outboundDeliveryAttemptModel.create({ data: { emailId: outboundEmail.id, status: 'fail', reason: error instanceof Error ? error.message : String(error) } })
+    throw error
+  }
+}
+
+/** From address for mail the account server sends on a user's behalf (`-mail` requirements). */
+const MAIL_FROM = process.env.EMAIL_FROM ?? 'auth@fosforescent.com'
+/**
+ * A plain email the fos `mail` handler sends for a `-mail` requirement: recorded as an outbound email with its
+ * delivery attempt, like the templated ones. Throws when Postmark refuses it, so the requirement stays open.
+ */
+export const sendPlainEmail = async (to: string, subject: string, text: string, onBehalfOf: string) => {
+  const outboundEmail = await prisma.outboundEmailModel.create({ data: { from: MAIL_FROM, to, templateAlias: 'plain', templateModel: { subject, text, onBehalfOf } } })
+  try {
+    await postmarkClient.sendEmail({ From: MAIL_FROM, To: to, Subject: subject, TextBody: `${text}\n\n— sent through Fosforescent on behalf of @${onBehalfOf}`, MessageStream: 'outbound' })
+    await prisma.outboundDeliveryAttemptModel.create({ data: { emailId: outboundEmail.id, status: 'success' } })
+  } catch (error) {
+    await prisma.outboundDeliveryAttemptModel.create({ data: { emailId: outboundEmail.id, status: 'fail', reason: error instanceof Error ? error.message : String(error) } })
+    throw error
+  }
+}
+
 export const sendConfirmationEmail = async (email: string, token: string, clientDetails: ClientDetails) => {
   // Send password reset email
-  const actionUrl = `http://www.fosforescent.com/?confirm-email-token=${token}`
+  const actionUrl = `${WEB_URL}/?confirm-email-token=${token}`
 
-  const outboundEmail = await prisma.outboundEmail.create({
+  const outboundEmail = await prisma.outboundEmailModel.create({
     data: {
       from: 'auth@fosforescent.com',
       to: email,
@@ -98,9 +136,9 @@ export const sendConfirmationEmail = async (email: string, token: string, client
 
 export const sendPasswordResetEmail = async (email: string, token: string, clientDetails: ClientDetails) => {
   // Send password reset email
-  const actionUrl = `http://www.fosforescent.com/?reset-password-token=${token}`
+  const actionUrl = `${WEB_URL}/?reset-password-token=${token}`
 
-  const outboundEmail = await prisma.outboundEmail.create({
+  const outboundEmail = await prisma.outboundEmailModel.create({
     data: {
       from: 'auth@fosforescent.com',
       to: email,
@@ -109,9 +147,9 @@ export const sendPasswordResetEmail = async (email: string, token: string, clien
         action_url: actionUrl,
         product_name: 'Fosforescent',
         name: email,
-        operating_system: clientDetails.os,
-        browser_name: clientDetails.browser,
-        ip_address: clientDetails.ipAddress
+        operating_system: clientDetails?.os,
+        browser_name: clientDetails?.browser,
+        ip_address: clientDetails?.ipAddress
       }
     }
   })
@@ -122,7 +160,7 @@ export const sendPasswordResetEmail = async (email: string, token: string, clien
 export const sendUpdatePasswordEmail = async (email: string, clientDetails: ClientDetails) => {
   // Send password reset email
 
-  const outboundEmail = await prisma.outboundEmail.create({
+  const outboundEmail = await prisma.outboundEmailModel.create({
     data: {
       from: 'auth@fosforescent.com',
       to: email,
@@ -130,9 +168,9 @@ export const sendUpdatePasswordEmail = async (email: string, clientDetails: Clie
       templateModel: {
         product_name: 'Fosforescent',
         name: email,
-        operating_system: clientDetails.os,
-        browser_name: clientDetails.browser,
-        ip_address: clientDetails.ipAddress
+        operating_system: clientDetails?.os,
+        browser_name: clientDetails?.browser,
+        ip_address: clientDetails?.ipAddress
       }
     }
   })
@@ -159,7 +197,7 @@ export const postEmailWebhook = async (req: Request, res: Response) => {
   const { From, To, Subject, TextBody, HtmlBody } = req.body
 
   try {
-    const inboundEmail = await prisma.inboundEmail.create({
+    const inboundEmail = await prisma.inboundEmailModel.create({
       data: {
         from: From,
         to: To,

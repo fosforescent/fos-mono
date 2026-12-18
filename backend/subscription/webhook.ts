@@ -2,6 +2,8 @@ import { Request, Response } from 'express'
 import Stripe from 'stripe'
 
 import {prisma} from '../prismaClient'
+import { tokenManager } from '../tokenManager'
+import { settleCheckoutSession } from '../payments/stripe'
 
 const JWT_SECRET = process.env.JWT_SECRET
 
@@ -24,7 +26,7 @@ if (!STRIPE_WEBHOOK_SECRET) {
   throw new Error('STRIPE_WEBHOOK_SECRET not set')
 }
 
-const stripe = new Stripe(STRIPE_TOKEN, { apiVersion: '2024-10-28.acacia' })
+const stripe = new Stripe(STRIPE_TOKEN, { apiVersion: '2025-02-24.acacia' })
 
 export const postSubscriptionWebhook = async (req: Request, res: Response) => {
   let data
@@ -75,6 +77,10 @@ export const postSubscriptionWebhook = async (req: Request, res: Response) => {
       // Handle checkout session completion
       await handleSessionCompleted(session)
       break
+    case 'checkout.session.expired':
+      // an unpaid `-$` payment page expired: the requirement's record is marked failed so the owner can open a new one
+      await settleCheckoutSession(data.object as Stripe.Checkout.Session)
+      break
     case 'invoice.paid':
       const invoice = data.object
       // Handle invoice payment
@@ -115,7 +121,7 @@ export const postSubscriptionWebhook = async (req: Request, res: Response) => {
       await handlePayoutPaid(paidPayout)
       break
     case 'payment_intent.succeeded':
-      const paymentIntent = event.data.object as Stripe.PaymentIntent;
+      const paymentIntent = data.object as Stripe.PaymentIntent;
       if (paymentIntent.application_fee_amount) {
         await prisma.platformFee.create({
           data: {
@@ -129,7 +135,7 @@ export const postSubscriptionWebhook = async (req: Request, res: Response) => {
       break;
 
     case 'charge.failed':
-      const charge = event.data.object as Stripe.Charge;
+      const charge = data.object as Stripe.Charge;
       // Handle failed platform fee collection
       await handleFailedCharge(charge);
       break;
@@ -143,7 +149,7 @@ export const postSubscriptionWebhook = async (req: Request, res: Response) => {
 
 async function handleAccountUpdated(account: Stripe.Account) {
   console.log('Account updated:', account.id)
-  await prisma.user.update({
+  await prisma.userModel.update({
     where: { stripe_connected_account_id: account.id },
     data: {
       stripe_account_enabled: account.charges_enabled,
@@ -155,7 +161,7 @@ async function handleAccountUpdated(account: Stripe.Account) {
 
 async function handleAccountAuthorized(account: Stripe.Account) {
   console.log('Account authorized:', account.id)
-  await prisma.user.update({
+  await prisma.userModel.update({
     where: { stripe_connected_account_id: account.id },
     data: {
       stripe_account_status: 'authorized',
@@ -166,7 +172,7 @@ async function handleAccountAuthorized(account: Stripe.Account) {
 
 async function handleAccountDeauthorized(account: Stripe.Account) {
   console.log('Account deauthorized:', account.id)
-  await prisma.user.update({
+  await prisma.userModel.update({
     where: { stripe_connected_account_id: account.id },
     data: {
       stripe_account_status: 'deauthorized',
@@ -179,7 +185,7 @@ async function handleAccountDeauthorized(account: Stripe.Account) {
 async function handleBankAccountCreated(bankAccount: Stripe.BankAccount) {
   console.log('Bank account created:', bankAccount.account)
   // Optionally track bank account details
-  await prisma.user.update({
+  await prisma.userModel.update({
     where: { stripe_connected_account_id: bankAccount.account as string },
     data: {
       has_bank_account: true,
@@ -190,7 +196,7 @@ async function handleBankAccountCreated(bankAccount: Stripe.BankAccount) {
 
 async function handlePayoutCreated(payout: Stripe.Payout) {
   console.log('Payout created:', payout.id)
-  await prisma.payout.create({
+  await prisma.stripePayoutModel.create({
     data: {
       payout_id: payout.id,
       amount: payout.amount,
@@ -207,7 +213,7 @@ async function handlePayoutCreated(payout: Stripe.Payout) {
 
 async function handlePayoutFailed(payout: Stripe.Payout) {
   console.log('Payout failed:', payout.id)
-  await prisma.payout.update({
+  await prisma.stripePayoutModel.update({
     where: { payout_id: payout.id },
     data: {
       status: 'failed',
@@ -218,7 +224,7 @@ async function handlePayoutFailed(payout: Stripe.Payout) {
 
 async function handlePayoutPaid(payout: Stripe.Payout) {
   console.log('Payout paid:', payout.id)
-  await prisma.payout.update({
+  await prisma.stripePayoutModel.update({
     where: { payout_id: payout.id },
     data: {
       status: 'paid',
@@ -229,8 +235,8 @@ async function handlePayoutPaid(payout: Stripe.Payout) {
 
 async function handleFailedCharge(charge: Stripe.Charge) {
   // Update user's payment status
-  await prisma.user.update({
-    where: { stripe_connected_account_id: charge.account as string },
+  await prisma.userModel.update({
+    where: { stripe_connected_account_id: charge.on_behalf_of as string },
     data: {
       payment_status: 'failed',
       last_payment_error: charge.failure_message
@@ -240,9 +246,24 @@ async function handleFailedCharge(charge: Stripe.Charge) {
 }
   
 async function handleSessionCompleted (session: Stripe.Checkout.Session) {
-  // Example: Update user's subscription status based on session details
-  console.log('Session completed', session.id, session)
-  const user = await prisma.user.update({
+  console.log('Session completed', session.id, session.metadata?.type ?? 'subscription')
+
+  // A `-$` requirement's payment (payments/stripe.ts): settle it in the owner's graph and continue the evaluation.
+  if (await settleCheckoutSession(session)) return
+
+  // Check if this is a token purchase
+  if (session.metadata?.type === 'token_purchase') {
+    try {
+      await handleTokenPurchaseCompleted(session)
+      return
+    } catch (error) {
+      console.error('Error handling token purchase completion:', error)
+      return
+    }
+  }
+
+  // Handle subscription checkout
+  const user = await prisma.userModel.update({
     where: { subscription_checkout_session_id: session.id },
     data: { 
       subscription_status: 'active',
@@ -257,9 +278,66 @@ async function handleSessionCompleted (session: Stripe.Checkout.Session) {
   console.log('Checkout session completed')
 }
 
+async function handleTokenPurchaseCompleted(session: Stripe.Checkout.Session) {
+  if (!session.metadata?.userId || !session.metadata?.tokenAmount || !session.metadata?.purchaseId) {
+    console.error('Missing required metadata in token purchase session:', session.id)
+    return
+  }
+  
+  const { userId, tokenAmount, purchaseId } = session.metadata
+  
+  console.log('Token purchase completed:', {
+    sessionId: session.id,
+    userId,
+    tokenAmount,
+    purchaseId
+  })
+
+  try {
+    // Stripe redelivers events: a purchase already completed is credited exactly once.
+    const pending = await prisma.tokenPurchaseModel.findUnique({ where: { stripeCheckoutSessionId: session.id }, select: { status: true } })
+    if (!pending) { console.error('Token purchase record not found for session', session.id); return }
+    if (pending.status === 'completed') { console.log('Token purchase already processed:', purchaseId); return }
+    // Update purchase record with payment intent
+    const purchase = await prisma.tokenPurchaseModel.update({
+      where: { stripeCheckoutSessionId: session.id },
+      data: {
+        stripePaymentIntentId: session.payment_intent as string,
+        status: 'completed',
+        processedAt: new Date()
+      }
+    })
+
+    // Credit tokens to user
+    await tokenManager.creditTokens(
+      parseInt(userId),
+      parseInt(tokenAmount),
+      `Token purchase: ${tokenAmount} tokens`,
+      'purchase',
+      purchase.id,
+      session.payment_intent as string,
+      {
+        sessionId: session.id,
+        priceInCents: purchase.priceInCents,
+        pricePerTokenCents: purchase.pricePerTokenCents.toString()
+      }
+    )
+
+    console.log('Token purchase processed successfully:', purchaseId)
+  } catch (error) {
+    console.error('Error processing token purchase:', error)
+    
+    // Mark purchase as failed
+    await prisma.tokenPurchaseModel.update({
+      where: { stripeCheckoutSessionId: session.id },
+      data: { status: 'failed' }
+    })
+  }
+}
+
 async function handleInvoicePaid (invoice: Stripe.Invoice) {
   // Example: Update user's subscription status or credits
-  const user = await prisma.user.update({
+  const user = await prisma.userModel.update({
     where: { stripe_customer_id: invoice.customer as string },
     data: { 
       subscription_status: 'active',
@@ -278,7 +356,7 @@ async function handleInvoicePaid (invoice: Stripe.Invoice) {
 
 async function handlePaymentFailed (invoice: Stripe.Invoice) {
   // Example: Mark subscription as inactive or payment as failed
-  const user = await prisma.user.update({
+  const user = await prisma.userModel.update({
     where: { stripe_customer_id: invoice.customer as string },
     data: { subscription_status: 'lapsed' }    
   })
