@@ -1,10 +1,10 @@
-/** @jest-environment jsdom */
+/** @vitest-environment jsdom */
 import { showGraph } from '../../web/src/graph-explorer'
 import type { GraphSnapshot } from '../../web/src/graph-inspection'
 
 test('explorer searches the entire inventory and follows left/right and incoming links', () => {
-  const context = Object.fromEntries(['setTransform', 'clearRect', 'translate', 'scale', 'beginPath', 'moveTo', 'lineTo', 'stroke', 'arc', 'fill', 'fillText'].map(name => [name, jest.fn()]))
-  const canvas = jest.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(context as unknown as CanvasRenderingContext2D)
+  const context = Object.fromEntries(['setTransform', 'clearRect', 'translate', 'scale', 'beginPath', 'moveTo', 'lineTo', 'stroke', 'arc', 'fill', 'fillText'].map(name => [name, vi.fn()]))
+  const canvas = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(context as unknown as CanvasRenderingContext2D)
   const previousResize = globalThis.ResizeObserver
   globalThis.ResizeObserver = class { observe() {} disconnect() {} unobserve() {} } as unknown as typeof ResizeObserver
   const container = document.createElement('div'); document.body.append(container)

@@ -1,0 +1,28 @@
+[package]
+name = "fos-shared"
+version = "0.1.0"
+edition = "2021"
+
+[lib]
+name = "fos_kernel_wasm"
+path = "kernel/kernel.rs"
+crate-type = ["cdylib", "rlib"]
+
+[[example]]
+name = "diff_cli"
+path = "kernel/diff_cli.rs"
+
+[[example]]
+name = "bench_witness"
+path = "kernel/bench_witness.rs"
+
+[[example]]
+name = "profile_bits_eq"
+path = "kernel/profile_bits_eq.rs"
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

@@ -1,8 +1,8 @@
-/** @jest-environment node */
+/** @vitest-environment node */
 import { GraphWorkbench } from '../../web/src/graph-workbench'
 import { browserAttachment } from '../../web/src/handle-storage'
 
-jest.setTimeout(60000)
+vi.setConfig({ testTimeout: 60000 })
 
 function setup() {
   const saved = new Map<string, string>()

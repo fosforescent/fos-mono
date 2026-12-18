@@ -23,7 +23,9 @@
     "build:backend": "cd backend && npm run build",
     "test": "npm run test:web && npm run test:backend",
     "test:backend": "cd backend && npm run test",
-    "test:web": "cd web && npm test"
+    "test:web": "cd web && npm test",
+    "test:shared": "npm run test -w shared",
+    "test:watch": "npm run test:watch -w shared"
   },
   "devDependencies": {
     "concurrently": "^9.0.1",

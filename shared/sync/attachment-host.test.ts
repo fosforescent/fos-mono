@@ -1,4 +1,4 @@
-/** @jest-environment node */
+/** @vitest-environment node */
 import { add, cd, head, literals, peer, root, rows, scoped, tags, type Handle } from './graph'
 import { open } from './structural'
 import { AttachmentHost } from './attachment-host'
@@ -7,7 +7,7 @@ import { key, record, text } from './graph-records'
 import { capability } from './document-language'
 import { inputOf, invoke } from './invocation'
 
-jest.setTimeout(30000)
+vi.setConfig({ testTimeout: 30000 })
 const E = tags.empty
 async function setup() {
   const store = await PersistencePeer.open(memoryPersistence(), { head: memoryHead() })

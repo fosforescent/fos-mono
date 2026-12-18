@@ -1,4 +1,4 @@
-/** @jest-environment node */
+/** @vitest-environment node */
 import {
   add, attach, cd, draft, head, into, isInert, literals, make, persist, register, rows, tags,
   type Handle, type Link,

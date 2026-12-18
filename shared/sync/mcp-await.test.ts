@@ -8,7 +8,7 @@ function fixture() {
   const host = { owner: false, capabilities: ['read', 'execute'] as Capability[], wait: (ms: number) => waitMcp(ms, controller.signal), dispatch: (event: FosEvent) => dispatchEvent(r, event, { peerId: 'agent', owner: false, scope: ['project'] }, 10).result }
   return { host, controller, get: () => r, set: (next: typeof r) => { r = next } }
 }
-afterEach(() => jest.useRealTimers())
+afterEach(() => vi.useRealTimers())
 
 test('await returns the top outstanding item, assigned first, without claiming or changing it', async () => {
   const s = fixture()
@@ -20,34 +20,34 @@ test('await returns the top outstanding item, assigned first, without claiming o
 })
 
 test('empty subtree waits, permits concurrent reads, then returns fresh work', async () => {
-  jest.useFakeTimers()
+  vi.useFakeTimers()
   const s = fixture(), pending = handleMcp(message({ timeoutMs: 2000 }), s.host)
   expect(data(await handleMcp(message({}, 'fos_read'), s.host)).title).toBe('Project')
   s.set(addTask(s.get(), ['project'], 'New task', 3, 'new'))
-  await jest.advanceTimersByTimeAsync(1000)
+  await vi.advanceTimersByTimeAsync(1000)
   expect(data(await pending)).toMatchObject({ status: 'task', task: { path: ['new'], title: 'New task' } })
-  expect(jest.getTimerCount()).toBe(0)
+  expect(vi.getTimerCount()).toBe(0)
 })
 
 test('timeout, zero wait, invalid input and cancellation have bounded outcomes', async () => {
-  jest.useFakeTimers()
+  vi.useFakeTimers()
   const s = fixture()
   expect(data(await handleMcp(message({ timeoutMs: 0 }), s.host))).toMatchObject({ status: 'timeout', task: null })
   const pending = handleMcp(message({ timeoutMs: 1200 }), s.host)
-  await jest.advanceTimersByTimeAsync(1200)
+  await vi.advanceTimersByTimeAsync(1200)
   expect(data(await pending)).toMatchObject({ status: 'timeout', task: null })
   for (const args of [{ timeoutMs: -1 }, { timeoutMs: 30001 }, { timeoutMs: '10' }, { timeoutMs: null }, { timeoutMs: 1.5 }, { offset: 1 }]) expect((await handleMcp(message(args), s.host) as any).result.isError).toBe(true)
   const cancelled = handleMcp(message(), s.host)
   s.controller.abort()
   expect((await cancelled as any).result.content[0].text).toMatch(/cancelled/)
-  expect(jest.getTimerCount()).toBe(0)
+  expect(vi.getTimerCount()).toBe(0)
 })
 
 test('execute revocation and subtree masks are enforced while waiting', async () => {
-  jest.useFakeTimers()
+  vi.useFakeTimers()
   const s = fixture(), pending = handleMcp(message(), s.host)
   s.set(setMemberCapabilitiesAt(s.get(), ['project'], 'agent', ['read'], [], 3))
-  await jest.advanceTimersByTimeAsync(1000)
+  await vi.advanceTimersByTimeAsync(1000)
   expect((await pending as any).result.content[0].text).toMatch(/execute/)
   s.set(setMemberCapabilitiesAt(s.get(), ['project'], 'agent', ['read', 'execute'], [], 4))
   s.set(addTask(s.get(), ['project'], 'Hidden', 5, 'hidden'))
@@ -57,7 +57,7 @@ test('execute revocation and subtree masks are enforced while waiting', async ()
 })
 
 test('waits retain subtree and branch selections on every probe', async () => {
-  jest.useFakeTimers()
+  vi.useFakeTimers()
   const s = fixture()
   s.set(addTask(s.get(), ['project'], 'Subtree', 3, 'subtree'))
   s.set(createBranch(s.get(), ['project'], 'feature', 4))
@@ -67,6 +67,6 @@ test('waits retain subtree and branch selections on every probe', async () => {
   selectBranch(s.get().store, 'project', 'feature')
   s.set(addTask(s.get(), ['project', 'subtree'], 'Feature only', 6, 'feature'))
   selectBranch(s.get().store, 'project', 'main')
-  await jest.advanceTimersByTimeAsync(1000)
+  await vi.advanceTimersByTimeAsync(1000)
   expect(data(await pending).task.path).toEqual(['subtree', 'feature'])
 })

@@ -1,4 +1,4 @@
-/** @jest-environment node */
+/** @vitest-environment node */
 import { add, attach, into, literals, make, tags, value, type Handle } from './graph'
 import { memoryPeer } from './demand-persistence'
 import { open } from './structural'

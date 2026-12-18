@@ -58,7 +58,7 @@ npm run build:desktop
 npm run test
 
 # Shared graph/sync tests
-cd shared && npx jest sync/
+cd shared && npx vitest run sync/
 
 # Desktop agent runtime
 cd desktop/agent-runtime && node --test

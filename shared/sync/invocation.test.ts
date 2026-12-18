@@ -1,4 +1,4 @@
-/** @jest-environment node */
+/** @vitest-environment node */
 import { add, attach, bound, boundAll, into, literals, make, primitive, register, tags, under } from './graph'
 import { key, record } from './graph-records'
 import { install, introduce, providerContent } from './invocation'

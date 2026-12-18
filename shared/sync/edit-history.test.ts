@@ -1,4 +1,4 @@
-/** @jest-environment node */
+/** @vitest-environment node */
 import { add, attach, literals, tags, value } from './graph'
 import { elements, field, key } from './graph-records'
 import { approveEdit, commitEdit, createHistory, currentValue, proposeEdit, redoChoices, redoEdit, undoEdit } from './edit-history'

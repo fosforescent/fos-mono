@@ -1,4 +1,4 @@
-/** @jest-environment node */
+/** @vitest-environment node */
 import type { FosPathElem } from '../types'
 import { PersistencePeer, memoryPersistence, persistenceOver } from './demand-persistence'
 import { add, attach, cd, head, literals, make, persist, register, root, rows, tags, under, type Handle } from './graph'

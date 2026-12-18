@@ -1,4 +1,4 @@
-/** @jest-environment node */
+/** @vitest-environment node */
 import { attach, head, literals, make, set, tags } from './graph'
 import { inspectGraph } from '../../web/src/graph-inspection'
 
