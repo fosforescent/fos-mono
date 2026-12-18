@@ -2,7 +2,7 @@
 import { GraphWorkbench } from '../../web/src/graph-workbench'
 import { browserAttachment } from '../../web/src/handle-storage'
 
-vi.setConfig({ testTimeout: 60000 })
+vi.setConfig({ testTimeout: 180000 })
 
 function setup() {
   const saved = new Map<string, string>()

@@ -26,4 +26,6 @@ jobs:
       - name: Kernel WASM and CLI tests
         run: node shared/kernel/test-wasm.mjs && npm test --prefix shared -- kernel/cli-prompt.test.ts
       - name: Shared graph runtime regressions
-        run: npm test --prefix shared -- sync/attachment-host.test.ts sync/computation.test.ts sync/demand-persistence.test.ts sync/document-language.test.ts sync/edit-history.test.ts sync/graph-explorer.test.ts sync/graph-inspection.test.ts sync/graph-workbench.test.ts sync/graph.test.ts sync/invocation.test.ts sync/kernel-boundary.test.ts sync/peer.test.ts sync/structural.test.ts
+        run: npm test --prefix shared -- sync/attachment-host.test.ts sync/computation.test.ts sync/demand-persistence.test.ts sync/document-language.test.ts sync/edit-history.test.ts sync/graph-explorer.test.ts sync/graph-inspection.test.ts sync/graph.test.ts sync/invocation.test.ts sync/kernel-boundary.test.ts sync/peer.test.ts sync/structural.test.ts
+      - name: Shared workbench persistence regressions
+        run: npm test --prefix shared -- sync/graph-workbench.test.ts
