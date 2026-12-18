@@ -3,6 +3,8 @@
 ## Directory Summary
 The Node.js/Express API server: authentication, data management, graph operations, subscriptions, and the always-on account peer for the web, desktop and CLI clients.
 
+Follow [language design](../docs/language-design.md). Account, market, event, and allocation rules here are application protocols; do not turn their wire names or UI actions into core language opcodes.
+
 ## Responsibilities
 - `index.ts` - server entry and Express app configuration
 - `auth/` - authentication; `auth/deviceLogin.ts` - browser sign-in for a device without a browser (the `fos` CLI)
@@ -26,7 +28,7 @@ The Node.js/Express API server: authentication, data management, graph operation
 - `verifyJwt.ts`, `requestUser.ts`, `maxRequests.ts`, `promptNotifications.ts` - JWT verification, request identity, rate limiting, WebSocket notifications and presence
 
 ## Rules
-- Resource submissions preserve the supplier's time bounds as data for every resource type; nothing enforces them. Calendar effects must require an explicit finite event start and end; do not infer an endpoint from the amount or replace null with the current time.
+- Resource submissions preserve the supplier's time bounds as data; an annotation alone does not enforce a reservation. A scheduling/ownership capability must supply any enforcement and evidence. Calendar effects require an explicit finite event start and end; do not infer an endpoint from the amount or replace null with the current time.
 - Using an offered allocation authors the shared allocate invocation and runs it through the server's `allocate` handler; the input endpoint records no consumption itself.
 - Market fulfillment must provide an independent result through a declared output ref, created before instructions are pinned. A supply must not point back to the task that depends on it. Withdrawal of the result must invalidate fulfillment.
 - Primitive host services must be declared as typed graph refs. Runtime restoration must retain their pinned definitions and must not recreate deleted offers. Dispatch and lifecycle hooks must discover accepted primitive values through scope; grants and service-name lists must not substitute for declarations. Isolated account work must retain its enclosing server graph scope.
@@ -39,14 +41,14 @@ The Node.js/Express API server: authentication, data management, graph operation
 - Another account's node served to a signed-in user is propose-only.
 - Peer credentials are confined to the `/user/data/peer-sync/*` namespace.
 - User objects read from graphs must be re-verified before acting on them.
-- Requirements and allocations are one kind of row (negative = requirement).
+- Requirements and allocations are one kind of row: a requirement's ref is a hole, an allocation's ref holds the value.
 - The evaluation journal is saved before dispatch; uncertainty becomes manual recovery, never a duplicate retry. If the tree changes during an external effect, the attempt remains uncertain and is not automatically repeated.
 - Invited peer credentials cannot initiate account integration effects: their `complete` becomes an evaluation request.
 - A stale writer must not overwrite another instance's commit, and a rejected evaluation claim must not dispatch effects.
 - The server advertises `cron` only when cron is enabled.
 
 ## Event grammar
-Every input surface is an adapter of `shared/sync/events.ts`. Invited peers are bounded by their signed scope; every operation checks live membership, link masks, branch selections and explicit child restrictions; peers' submissions are proposals, their completions are evaluation requests. No endpoint accepts raw CIDs or graph writes.
+Account UI/HTTP event surfaces adapt their operations to scoped expression requests. The event grammar is an account adapter, not a universal peer protocol. Invited peers remain bounded by their accepted grants and scope; signatures alone do not grant authority. Bare CIDs authorize neither reads nor writes; node references may be carried in authorized requests, and graph changes require the appropriate accepting capability.
 
 ## Public node input
 - Publishing is an ordinary member edge of an audience peer; there is no configure route and no share id (addresses are `{ owner, path }`).

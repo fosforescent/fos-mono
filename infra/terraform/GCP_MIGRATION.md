@@ -1,5 +1,8 @@
 # GCP Migration Guide
 
+- Historical/manual setup reference. Repository deployment and infrastructure CI follow [infrastructure guidance](../CLAUDE.md); the Cloud Build suggestion and manual deployment commands here are alternatives, not additional steps in that pipeline.
+- Check manual commands against the intended environment before use. This guide does not define graph transport, peer attachment, or evaluation semantics.
+
 ## Setup Instructions
 
 ### Prerequisites

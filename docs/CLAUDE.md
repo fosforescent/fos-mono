@@ -1,5 +1,6 @@
-# Docs - CLAUDE.md
+# Documentation guidance
 
-- Docs state intent only: how the system should be, never how it currently is.
-- `sync.md` is the starting point for the sync core design; `language-design.md` is the language specification and `implementation-roadmap.md` its plan.
-- Older data is refused, not migrated (`cid-versioning.md`).
+- Keep settled semantics and brief historical context in [language-design.md](language-design.md).
+- Prefer terse bullets and diagrams. Separate historical approaches from current requirements.
+- Describe design intent; inspect code to determine implementation status.
+- Remove superseded plans and duplicates; retain useful operating instructions.

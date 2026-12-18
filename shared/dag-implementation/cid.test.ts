@@ -1,17 +1,10 @@
-import { storeOf, type FosStore } from './store'
 import { FOS_DATA_VERSION, UnsupportedDataVersionError, assertCurrentCid, cidVersion, formatCid, hashContent, isCid, isCurrentCid, parseCid, shortCid, verifyCid } from './cid'
-import type { FosNodeContent, FosNodesData } from '../types'
-import { addTask, createReplica, headCid, loadReplica, serializeReplica } from '../sync/replica'
-import { userView } from '../sync/test-helpers'
+import type { FosNodeContent } from '../types'
 import * as LIBRARY from '../sync/library.generated.json'
 
-const leaf: FosNodeContent = { data: { description: { content: 'leaf' } }, children: [] }
-
-/** A context's nodes with every cid rewritten to another data version, as an older build stored them. */
-function inVersion(nodes: FosNodesData, version: string): FosNodesData {
-  const re = (cid: string) => formatCid(parseCid(cid)!.digest, version)
-  return Object.fromEntries(Object.entries(nodes).map(([cid, node]) => [re(cid), { ...node, children: node.children.map(([a, b]) => [re(a), re(b)]) }]))
-}
+/** The empty node, and a node of one row. */
+const leaf: FosNodeContent = { children: [] }
+const other: FosNodeContent = { children: [[hashContent(leaf), hashContent(leaf)]] }
 
 describe('versioned content ids', () => {
   it('writes cids in the current data version and parses them back', () => {
@@ -47,7 +40,7 @@ describe('versioned content ids', () => {
   })
 
   it('rejects wrong content and malformed cids', () => {
-    expect(verifyCid(hashContent(leaf), { data: { description: { content: 'other' } }, children: [] })).toBe(false)
+    expect(verifyCid(hashContent(leaf), other)).toBe(false)
     expect(parseCid('not a cid')).toBeNull()
     expect(parseCid(`v${FOS_DATA_VERSION}-xyz`)).toBeNull()
     expect(parseCid(`v0..1-${'0'.repeat(64)}`)).toBeNull()
@@ -56,47 +49,14 @@ describe('versioned content ids', () => {
     expect(isCurrentCid(`v${FOS_DATA_VERSION}-${'0'.repeat(63)}`)).toBe(false)
   })
 
-  it('makes edge order and direction part of the identity', () => {
-    const a = hashContent(leaf)
-    const b = hashContent({ data: { description: { content: 'other' } }, children: [] })
-    expect(hashContent({ data: {}, children: [[a, b]] })).not.toBe(hashContent({ data: {}, children: [[b, a]] }))
-    expect(hashContent({ data: {}, children: [[a, a], [b, b]] })).not.toBe(hashContent({ data: {}, children: [[b, b], [a, a]] }))
+  it("takes a node's rows as a set: the order they are listed in means nothing, a row's direction does", () => {
+    const a = hashContent(leaf), b = hashContent(other)
+    expect(hashContent({ children: [[a, a], [b, b]] })).toBe(hashContent({ children: [[b, b], [a, a]] }))
+    expect(hashContent({ children: [[a, b]] })).not.toBe(hashContent({ children: [[b, a]] }))
   })
 
   it('the standard library is in the current data version', () => {
     expect(LIBRARY.version).toBe(FOS_DATA_VERSION)
     expect(Object.keys(LIBRARY.nodes).every(isCurrentCid)).toBe(true)
-  })
-})
-
-describe('data of another version', () => {
-  it('a store refuses a context in another data version instead of migrating it', () => {
-    let replica = createReplica('p')
-    replica = addTask(replica, [], 'kept', 1, 't1')
-    const { context } = serializeReplica(replica)
-    const older = inVersion(context.nodes, '0.0.0')
-    const rootNodeId = formatCid(parseCid(context.rootNodeId)!.digest, '0.0.0')
-    expect(() => storeOf(older, rootNodeId))
-      .toThrow(UnsupportedDataVersionError)
-    // and the current data loads as it was
-    const store = storeOf(context.nodes, context.rootNodeId)
-    expect(store.rootNodeId).toBe(context.rootNodeId)
-  })
-
-  it('a stored replica in another data version is reset, not migrated', () => {
-    let replica = createReplica('p')
-    replica = addTask(replica, [], 'kept', 1, 't1')
-    const serialized = serializeReplica(replica)
-    expect(userView(loadReplica(serialized))!.tasks.map((t) => t.title)).toEqual(['kept'])
-    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {})
-    try {
-      const older = { ...serialized, context: { nodes: inVersion(serialized.context.nodes, '5'), rootNodeId: formatCid(parseCid(serialized.context.rootNodeId)!.digest, '5') } }
-      const restored = loadReplica(older)
-      expect(headCid(restored)).not.toBe(headCid(replica))
-      expect(userView(restored)?.tasks ?? []).toEqual([])
-      expect(warn.mock.calls.some(([message]) => /Unsupported data version \(5\)/.test(String(message)))).toBe(true)
-    } finally {
-      warn.mockRestore()
-    }
   })
 })

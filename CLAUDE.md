@@ -4,20 +4,11 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-Fosforescent is a distributed, collaborative workflow system that combines human and AI inputs through a visual graph-based interface, built on a **dependently typed, modal, datalog-like language** using term graph rewriting.
+Fosforescent is a distributed, collaborative workflow system that combines human and AI inputs through a visual graph-based interface. Its graph language is under design; dependent typing, patterns, and distributed execution are goals whose semantics must be specified explicitly.
 
 ### Language Design Summary
 
-The core language combines several advanced concepts:
-
-- **Dependent Types**: Types that depend on values (e.g., `Task<"description">`)
-- **Patterns as Types**: Types are sets of graph patterns, enabling query-based type checking (datalog-like)
-- **Modal Types**: Modalities provided by actors gate permissions and capabilities
-- **Algebraic Effects**: Side effects handled by registered actors
-- **Partial Evaluation**: Expressions that can't be satisfied become service endpoints (holes)
-- **HoTT Foundations**: Variable binding uses equality types with reflexivity proofs
-
-See `docs/language-design.md` for the full language specification, `docs/implementation-roadmap.md` for the implementation plan, and `docs/sync.md` for the sync core design.
+Settled semantics and a brief history are in `docs/language-design.md`. Keep design in that one file, using terse bullets and diagrams. Historical approaches are context, not requirements.
 
 ## Design Principles
 
@@ -67,7 +58,7 @@ npm run build:desktop
 npm run test
 
 # Shared graph/sync tests
-cd shared && npx jest sync/
+cd shared && npx vitest run sync/
 
 # Desktop agent runtime
 cd desktop/agent-runtime && node --test
@@ -82,23 +73,11 @@ cd desktop/src-tauri && cargo check
 
 ## Working on the Code
 
-- Read `docs/sync.md`, `docs/language-design.md` and `docs/implementation-roadmap.md` before making significant changes to the core system.
+- Read `docs/language-design.md` before making significant changes to the core system.
 - Docs state what we want, never what the code does. To learn what the code does, read the code; do not trust a doc's description of it and never write one.
 - Always check the directory `CLAUDE.md` file when working in a specific area. When a design decision changes, update the intent there; do not add descriptions of the implementation.
-- Use the TODOs sections in directory `CLAUDE.md` files to track planned work, phrased as intent without status.
+- Keep directory guidance focused on actionable constraints and commands; do not accumulate speculative roadmaps or duplicate the design document.
 
 ## Dev Tips
 
-- Use the makefile commands to run docker compose so the env vars are loaded.
-- When working with Docker Compose and project builds, prefer using Makefile commands to standardize environment setup and ensure consistent configuration
-- Create Docker Compose commands in the Makefile to abstract away complex docker and environment configurations
-- Ensure environment variables are properly loaded and managed through the Makefile for docker compose commands
-- Consider adding docker compose commands to the Makefile for:
-  - Starting services
-  - Stopping services
-  - Rebuilding services
-  - Cleaning up containers and volumes
-  - Running specific service builds
-- Use environment-specific docker compose files or override files to manage different deployment scenarios
-- Add error handling and logging to docker compose commands in the Makefile
-- Create commands that combine multiple steps like build+start or stop+clean
+- Use existing Makefile commands for Docker Compose so environment variables are loaded consistently.

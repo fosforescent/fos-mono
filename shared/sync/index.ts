@@ -53,8 +53,6 @@ export * from './execution-access'
 export * from './capabilities'
 export * from './title'
 export * from './title-request'
-export * from './pattern-bindings'
-export * from './unify'
 export * from './constructor-rows'
 
 export * from './arguments'

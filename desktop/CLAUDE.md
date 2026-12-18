@@ -4,7 +4,7 @@
 The Tauri desktop and mobile application for Fosforescent. It wraps the `web/` frontend and adds native capabilities (file system access, directory navigation, browser-based sign-in). Mobile release: `docs/mobile-release.md`.
 
 ## One binary, two modes
-`fos` is the Tauri GUI *and* a Rust CLI/REPL over the same context directory and `.fos/` state (design: `docs/sync.md`, "The `fos` binary"):
+`fos` is the Tauri GUI *and* a Rust CLI/REPL over the same context directory and `.fos/` state:
 
 ```
 fos                 GUI for your account      (context ~, state ~/.fos)
@@ -77,12 +77,3 @@ rustup update stable
 - `FOS_TARGET_DIR` - The directory to open (set by CLI launcher)
 - `FOS_SERVER`, `FOS_HOME_CONTEXT` - account server and home mode (set by main.rs)
 - `FOS_API_URL` - overrides the account server
-
-## TODOs
-- [ ] File-backed `ReplicaStorage` adapter writing the replica into `.fos/`
-- [ ] File watching for .fos changes
-- [ ] Proper CSP for production builds
-- [ ] Replace upscaled `src-tauri/app-icon.png` with real 1024×1024 artwork
-- [ ] Auto-update functionality
-- [ ] Window state persistence
-- [ ] Tray icon support

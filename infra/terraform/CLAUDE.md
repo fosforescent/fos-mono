@@ -27,7 +27,7 @@ Terraform infrastructure as code for deploying the Fosforescent application on G
 
 ## TODOs
 
-- Set up a CI/CD pipeline for infrastructure changes
+- Maintain the infrastructure plan/apply workflow described in [infrastructure guidance](../CLAUDE.md); do not introduce a second deployment pipeline from an older migration checklist.
 - Configure Cloud Monitoring alerts and dashboards
 - Implement Cloud Armor for DDoS protection
 - Set up Cloud CDN (optional, if not using Cloudflare)

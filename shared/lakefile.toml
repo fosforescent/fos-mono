@@ -1,0 +1,39 @@
+name = "fos-shared"
+version = "0.1.0"
+defaultTargets = ["FosKernel", "FosNat", "FosString", "FosList", "FosRecord", "FosSemantics", "FosFinite", "FosDistributed", "FosStorage"]
+
+[[lean_lib]]
+name = "FosKernel"
+srcDir = "kernel"
+
+[[lean_lib]]
+name = "FosNat"
+srcDir = "kernel"
+
+[[lean_lib]]
+name = "FosString"
+srcDir = "kernel"
+
+[[lean_lib]]
+name = "FosList"
+srcDir = "kernel"
+
+[[lean_lib]]
+name = "FosRecord"
+srcDir = "kernel"
+
+[[lean_lib]]
+name = "FosSemantics"
+srcDir = "kernel"
+
+[[lean_lib]]
+name = "FosFinite"
+srcDir = "kernel"
+
+[[lean_lib]]
+name = "FosDistributed"
+srcDir = "kernel"
+
+[[lean_lib]]
+name = "FosStorage"
+srcDir = "kernel"

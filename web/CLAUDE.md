@@ -1,7 +1,7 @@
 # web - CLAUDE.md
 
 ## Directory Summary
-Vanilla-TS task client for the browser and the Tauri desktop/mobile app (`desktop/`). Offline-first: the replica merges with the account or another device when connected. Design: `docs/sync.md`.
+Vanilla-TS task client for the browser and the Tauri desktop/mobile app (`desktop/`). Preserve offline work and scoped peer exchange. Language semantics are defined in [language-design.md](../docs/language-design.md); UI notation and product protocols below do not add core row kinds or execution rules.
 
 ## Files
 - `src/main.ts` - entry; the dev-only auto sign-in from `VITE_API_USERNAME/PASSWORD` must never reach production bundles
@@ -26,21 +26,20 @@ Vanilla-TS task client for the browser and the Tauri desktop/mobile app (`deskto
 - Replica operations return a new replica object; always use the returned value.
 - `tsconfig.json` deliberately omits `erasableSyntaxOnly`/`noUnused*`/`verbatimModuleSyntax` so the graph code in `shared/` compiles; do not add them.
 - The UI never sees content addresses.
-- A row's type is its edge's left node; rows render by type, never by a kind (see `docs/sync.md`, "Row types"). Any row can be zoomed into, invited to, or attached to by a device; there is no "partition" concept.
-- Resource banks and allocations preserve the time bounds the user typed while parsing, editing, copying and rendering; an absent bound stays absent, never now or a duration inferred from the amount. Bank marker syntax may carry the window immediately after the marker, such as `@money ..2026-12-31 Travel 500`. Bounds are data: nothing may present them as enforced, and only a concrete scheduling action may choose event dates.
+- A row's type is its edge's left node; rows render by type, never by a kind. Any row can be zoomed into, invited to, or attached to by a device; there is no "partition" concept.
+- Resource banks and allocations preserve the time bounds the user typed while parsing, editing, copying and rendering; an absent bound stays absent, never now or a duration inferred from the amount. Bank marker syntax may carry the window immediately after the marker, such as `@money ..2026-12-31 Travel 500`. Bounds alone are data: enforcement needs evidence from a scheduling/ownership capability, and only a concrete scheduling action may choose event dates.
 - A typed `$ 50` is data, not authority: it fills no resource demand. Only an allocate invocation consuming a grant fills a resource demand.
 - Banks resolve as scoped handlers: several visible banks of a type are a choice, never the first one found. Allocations must resolve resource handlers through enclosing scoped declarations. Private sibling banks must stay unavailable, and multiple eligible handlers must require a choice.
-- A local edit that would make a type error must be refused.
 - Safe-area padding applies only in the native shells; ordinary browsers get none. The phone breakpoint must not override native top padding. Longer content must scroll normally.
 - Child text/capability filters must not mutate data. Named custom types are nominal identities.
 - Node history controls select the latest change confined to that subtree and refuse changes that also affect siblings.
-- What integrations and the fos server provide must come from the server's handler registry, never from a built-in list, so the palette only shows constructors with a handler behind them.
+- Discover available integrations and constructors through scoped capability offers, including server-provided offers. Do not hard-code a list or treat the server's registry as a universal capability source.
 - Inside Tauri, OAuth sign-ins open in the system browser: Google refuses embedded webviews.
 - Peer-run requirement actions go through evaluation of the requirement; the handler registry executes the effect. LLM results require human review before they are accepted.
 - The constructor panel holds constructors only: no text, fields or buttons beside them. Clicking a constructor makes a row, and whatever it needs is entered in that row.
-- Triggers are handlers of whoever runs them, not a peer of their own.
+- Trigger handlers belong to the supplying peer and use its scoped capabilities; their invocation sub-peers follow the common request/continuation contract.
 - MCP servers expose exactly the tools their grants allow and accept nothing when all are off.
-- Peer policies are enforced on sync: no round without `from: read`; without `to: autopush` nothing local leaves; `to: edit` gates proposals; `from: read-requests` gates the proposals list.
+- Peer read, publication, proposal, and request-list policies must be enforced at the serving boundary. UI toggles may present those permissions; legacy `to:`/`from:` labels are adapter vocabulary, not new core primitives or substitutes for scoped grants.
 - Search runs only as the server's `search` effect through evaluation; there is no search route.
 - The market is a peer (`fos:market`); a node is listed iff it is a member there. Listing runs the server's `market` effect; unlisting is removing that member.
 - Generate icons (`public/favicon*.png|ico`, `apple-touch-icon.png`, `icon-192/512.png`, `site.webmanifest`) from the tree logo (`web/assets/logo3-bare.ico`).
@@ -52,17 +51,12 @@ cd web && VITE_API_URL=http://localhost:4000 npx vite --port 5199
 
 Use `/dev-harness.html` (served by vite, not part of the build) for layout checks; `?open` opens the nested sample node. Phone widths render in an iframe (headless Chrome enforces a minimum window width). Browser layout smoke checks should include 390px and 260px widths with the accordions expanded.
 
-## TODOs
-- [ ] Audio transport for direct connect bootstrapping
-- [ ] Tauri file-backed `ReplicaStorage`
-- [ ] Deliver `-@name` assignments into the assignee's replica
-- [ ] A mail handler for the `mail` capability
-- [ ] Devices register capabilities too
-
 ## Zoomed nodes and evaluation
 Template placeholders are neutral until instantiated. Peer-backed actions use live availability as well as the node's inherited offers.
 
-An executor that cannot run must block, never mark a requirement fulfilled. Evaluation journals are not ordinary undo entries. Review recovery creates/checks manual compensation tasks before unlocking a failed transaction.
+A task's completion control submits an expression to its available completion capability under the selected modality. Derive status from accepted evidence and that capability's dependencies; do not recognize a complete/application marker by shape or impose a barrier over all descendants.
+
+An unavailable executor leaves an unresolved request, never a fulfilled requirement. Silent work does not block independent callbacks. Evaluation journals are not ordinary undo entries. Review recovery creates/checks manual compensation tasks before unlocking a failed transaction.
 
 Triggers do not replay failed/uncertain occurrences automatically. Trigger settings and execution records are typed document refs, not additional row kinds. Duplicate tabs must not run the same trigger concurrently. Invalid schedules must not create partial rows.
 
@@ -87,7 +81,7 @@ the source depends on private bindings that cannot follow it. Independent copies
 must close external refs rather than retain hidden live links. UI search can find
 editor selections globally; evaluating those selections must use lexical scope.
 
-Notes are a title line plus a Markdown body row. A note's Markdown resolves `{name}` from the bindings in scope, as any text does; a note executes as its body. Choose rendering and editing from the pinned definition, never from the row's native kind.
+A note is a title field and a body field, both rows of it; its body is its whole Markdown text. Template interpretation may resolve `{name}` through scoped bindings when requested under its modality; displaying literal text must not implicitly invoke those constructions. Choose rendering and editing from the pinned definition, never from a privileged row kind.
 
 Structured paste must bound depth/count and disable YAML aliases. Missing allocation banks retain unbound values for later resolution.
 
@@ -100,9 +94,9 @@ Placeholder type selection must use the shared declaration resolver and preserve
 
 Library menus and constructor suggestions must use the library instance in the destination scope. Missing or incomplete definitions must remain unavailable; the UI must not substitute the build bundle. Existing rows must retain their pinned definitions.
 
-Capability signs: neutral = a row of it (data); + = a supply of it; − = a requirement of it (a hole). A capability pattern is AND over its groups and OR within a branch; a row matches when it or a row inside it is one of each group's terms. Typed argument targets validate the constructor capability.
+Capability signs may present data, supplies, and unfilled requirements. Their meanings and any AND/OR pattern language belong to the supplied library modality; visual signs do not establish a universal structural matching rule. Typed argument targets request validation under their constructor's accepted modality.
 
-Capability definitions can contain ordinary named `icon` and `description` rows. Generic inversion uses the graph's negative parameter, without an inverse registry.
+Capabilities and their descriptions are reached through scoped graph bindings. Reference/abstraction rules must follow the selected modality; do not infer a valid requirement simply by erasing a supplied value.
 
 Banks and allocations remain ordinary editable rows.
 
@@ -112,7 +106,7 @@ Built-in placeholder selections pin type CIDs, so they never collide with same-n
 - The constructor picker does not dispatch effects.
 - Local Pull and server integration effects must be evaluated separately.
 - Menu-created triggers start paused; schedule errors and incompatible input types leave the graph unchanged.
-- Editor operations (undo, text/media input) are controls; they do not become workflow effects.
+- Editor controls (undo, text/media input) submit edit expressions through available capabilities and retain action evidence. Recording an edit does not authorize executing the edited expression or replaying its external effects.
 
 ## Standard library
 

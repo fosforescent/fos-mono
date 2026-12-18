@@ -55,14 +55,14 @@ test('invalid or missing graph content fails compilation', () => {
 test('locally authored library rows export as buildable graph data: a named ref and the node it names', () => {
   let r = createReplica('author')
   // the definition carries no name; the ref in the library's rows names it
-  const count = put(r.store, { data: { description: { content: 'Count' }, form: { primitive: 'number' } }, children: [] })
+  const count = put(r.store, { data: { scalar: { type: 'text', value: 'Count' } }, children: [] })
   const ref = (value: string) => refNodeContent(r.store, { alias: { id: 'count' }, name: { content: 'count' } }, value)
   r = writeGraphNode(r, [LIBRARY_ID], ref(count), 1, rowTypeAt(r.store, TEMPLATE_TYPE))
   // writing at the ref's path writes its value: the node it names
-  r = writeGraphNode(r, [LIBRARY_ID, 'count'], { data: { description: { content: 'Quantity' }, form: { primitive: 'number' } }, children: [] }, 2)
+  r = writeGraphNode(r, [LIBRARY_ID, 'count'], { data: { scalar: { type: 'text', value: 'Quantity' } }, children: [] }, 2)
   const exported = compileLibrary(exportLocalLibrary(r))
-  expect(exported.nodes[exported.refs['count']!]!.data.description?.content).toBe('Quantity')
-  expect(Object.values(exported.nodes).some(node => node.data.description?.content === 'Count')).toBe(false)
+  expect(exported.nodes[exported.refs['count']!]!.data.scalar?.value).toBe('Quantity')
+  expect(Object.values(exported.nodes).some(node => node.data.scalar?.value === 'Count')).toBe(false)
   const before = r.store.rootNodeId
   expect(() => writeGraphNode(r, [LIBRARY_ID, 'count'], { data: {}, children: [['missing', 'missing']] }, 3)).toThrow(/CIDs/)
   expect(r.store.rootNodeId).toBe(before)

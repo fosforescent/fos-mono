@@ -255,3 +255,7 @@ terraform.rc
 *.mts.timestamp-*
 
 *.terraform.lock.hcl
+
+# Lean (Lake) and Rust (Cargo) build artifacts
+/.lake
+/target

@@ -76,6 +76,8 @@ const types: Record<string, string> = {
   money: node(),
   people: node(),
   person: node([username, never], [displayName, unit]),
+  // a public key, as content: a node tagged with its algorithm too (`ed25519`); signatures name their signer by it
+  key: tagged('key', [publicKey, never]),
   user: node([account, unit], [username, never], [displayName, unit], [publicKey, unit], [verifiedBy, unit], [verifyMethod, unit], [issuedAt, unit], [attestation, unit]),
   attestation: node([by, never], [method, unit], [issuedAt, unit], [attestation, unit]),
   attachment: node([filename, never], [mediaType, never], [data, never], [size, never]),
@@ -85,7 +87,7 @@ const types: Record<string, string> = {
   relayAck: tagged('relayAck', [title, never]),
   listText: node(),
   // fields and value types, reachable by name
-  title, body, author, label, syntax, done, icon, stringAlias, tag, username, displayName, path, markdown,
+  title, body, author, label, syntax, done, icon, stringAlias, tag, username, displayName, publicKey, path, markdown,
   amount, unit: unitField, resourceType, start, end, by, at, bank, place, lat, lng, nonce,
   string, number, time: number, boolean, peer
 }
