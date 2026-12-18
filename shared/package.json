@@ -11,6 +11,7 @@
     "prebuild": "node ../scripts/compile-library.cjs",
     "test:diff": "node kernel/test-diff.mjs",
     "demo:app": "node kernel/demo-app.mjs",
+    "demo:integrated": "node kernel/integrated-runtime.mjs",
     "test:watch": "vitest"
   },
   "dependencies": {

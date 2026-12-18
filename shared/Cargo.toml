@@ -20,6 +20,10 @@ path = "kernel/bench_witness.rs"
 name = "profile_bits_eq"
 path = "kernel/profile_bits_eq.rs"
 
+[[example]]
+name = "bench_disk_stream"
+path = "kernel/bench_disk_stream.rs"
+
 [profile.release]
 opt-level = "z"
 lto = true
