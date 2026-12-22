@@ -114,11 +114,8 @@ terraform apply
    For local development:
 
    ```bash
-   # Get service account key (for local development)
-   terraform output -raw backend_service_account_key > backend-sa-key.json
-
-   # Set environment variable
-   export GOOGLE_APPLICATION_CREDENTIALS="./backend-sa-key.json"
+   # Use your own login as application-default credentials; do not download a service account key
+   gcloud auth application-default login
    export GCP_PROJECT_ID=$(gcloud config get-value project)
    export GCP_REGION=us-central1
    ```

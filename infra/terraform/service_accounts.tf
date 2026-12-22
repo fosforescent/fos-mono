@@ -117,12 +117,3 @@ resource "google_project_iam_member" "cloudrun_vertex_user" {
   role    = "roles/aiplatform.user"
   member  = "serviceAccount:${google_service_account.fos_cloudrun_sa.email}"
 }
-
-# Service Account Keys (for local development and external access)
-resource "google_service_account_key" "backend_key" {
-  service_account_id = google_service_account.fos_backend_sa.name
-}
-
-resource "google_service_account_key" "event_services_key" {
-  service_account_id = google_service_account.fos_event_services_sa.name
-}
