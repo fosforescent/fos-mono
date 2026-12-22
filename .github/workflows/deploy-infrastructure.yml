@@ -147,10 +147,5 @@ jobs:
         if: github.event_name == 'workflow_dispatch' && github.event.inputs.action == 'destroy'
         run: terraform destroy -auto-approve
 
-      - name: Upload Terraform Plan
-        uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: terraform-plan-${{ env.TF_VAR_environment }}
-          path: infra/terraform/tfplan
-          retention-days: 30
+      # Never upload tfplan as an artifact: it embeds the full Terraform state,
+      # secrets included, and artifacts on a public repo can be downloaded by anyone signed in.

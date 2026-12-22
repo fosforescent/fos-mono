@@ -25,6 +25,11 @@ Terraform infrastructure as code for deploying the Fosforescent application on G
 
 4. Configure environment variables: set `GCP_PROJECT_ID` and `GCP_REGION` in `.env` and configure the service account credentials.
 
+## Secrets
+
+- The repository is public. Terraform state and plan files (`tfplan`, `*.tfstate`) hold every secret in plain text; never upload them as workflow artifacts, attach them to releases, or commit them.
+- Do not create downloadable service account keys in Terraform. Workloads use their attached service account.
+
 ## TODOs
 
 - Maintain the infrastructure plan/apply workflow described in [infrastructure guidance](../CLAUDE.md); do not introduce a second deployment pipeline from an older migration checklist.

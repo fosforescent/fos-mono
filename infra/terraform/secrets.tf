@@ -133,46 +133,6 @@ resource "google_secret_manager_secret_version" "email_webhook_pwd" {
   secret_data = local.email_webhook_pwd[terraform.workspace]
 }
 
-# Backend Service Account Key
-resource "google_secret_manager_secret" "backend_sa_key" {
-  secret_id = "fos-backend-sa-key-${var.environment}"
-
-  replication {
-    auto {}
-  }
-
-  labels = {
-    environment = var.environment
-    managed_by  = "terraform"
-    purpose     = "service-account-key"
-  }
-}
-
-resource "google_secret_manager_secret_version" "backend_sa_key" {
-  secret      = google_secret_manager_secret.backend_sa_key.id
-  secret_data = base64decode(google_service_account_key.backend_key.private_key)
-}
-
-# Event Services Service Account Key
-resource "google_secret_manager_secret" "event_services_sa_key" {
-  secret_id = "fos-event-services-sa-key-${var.environment}"
-
-  replication {
-    auto {}
-  }
-
-  labels = {
-    environment = var.environment
-    managed_by  = "terraform"
-    purpose     = "service-account-key"
-  }
-}
-
-resource "google_secret_manager_secret_version" "event_services_sa_key" {
-  secret      = google_secret_manager_secret.event_services_sa_key.id
-  secret_data = base64decode(google_service_account_key.event_services_key.private_key)
-}
-
 # IAM bindings for secret access
 resource "google_secret_manager_secret_iam_member" "backend_database_url" {
   secret_id  = google_secret_manager_secret.database_url.id

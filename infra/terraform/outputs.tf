@@ -61,14 +61,12 @@ output "backend_service_url" {
 output "secret_ids" {
   description = "IDs of created secrets in Secret Manager"
   value = {
-    database_url          = google_secret_manager_secret.database_url.secret_id
-    jwt_secret            = google_secret_manager_secret.jwt_secret.secret_id
-    stripe_token          = google_secret_manager_secret.stripe_token.secret_id
-    openai_api_key        = google_secret_manager_secret.openai_api_key.secret_id
-    postmark_token        = google_secret_manager_secret.postmark_token.secret_id
-    email_webhook_pwd     = google_secret_manager_secret.email_webhook_pwd.secret_id
-    backend_sa_key        = google_secret_manager_secret.backend_sa_key.secret_id
-    event_services_sa_key = google_secret_manager_secret.event_services_sa_key.secret_id
+    database_url      = google_secret_manager_secret.database_url.secret_id
+    jwt_secret        = google_secret_manager_secret.jwt_secret.secret_id
+    stripe_token      = google_secret_manager_secret.stripe_token.secret_id
+    openai_api_key    = google_secret_manager_secret.openai_api_key.secret_id
+    postmark_token    = google_secret_manager_secret.postmark_token.secret_id
+    email_webhook_pwd = google_secret_manager_secret.email_webhook_pwd.secret_id
   }
 }
 
@@ -76,17 +74,4 @@ output "secret_ids" {
 output "app_data_bucket_name" {
   description = "Name of the application data storage bucket"
   value       = google_storage_bucket.app_data.name
-}
-
-# Service Account Keys (sensitive)
-output "backend_service_account_key" {
-  description = "Private key for backend service account (base64 encoded)"
-  value       = google_service_account_key.backend_key.private_key
-  sensitive   = true
-}
-
-output "event_services_service_account_key" {
-  description = "Private key for event services service account (base64 encoded)"
-  value       = google_service_account_key.event_services_key.private_key
-  sensitive   = true
 }
